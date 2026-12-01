@@ -1,0 +1,16 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "module": "commonjs",
+    "moduleResolution": "node",
+    "target": "ES2020",
+    "outDir": ".test-build",
+    "declaration": false,
+    "incremental": false,
+    "jsx": "react-jsx",
+    "isolatedModules": false
+  },
+  "include": ["lib/**/*.ts"],
+  "exclude": ["node_modules", "app", "components"]
+}

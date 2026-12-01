@@ -1,26 +1,211 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
+/*
+ * Sistema visual do Pulso.
+ * Fundo quase preto, superfícies em camadas, tipografia condensada nos
+ * números e acentos neon por métrica — como na referência.
+ */
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-ink: #05070a;
+  --color-surface: #101318;
+  --color-surface-2: #171b22;
+  --color-surface-3: #1f242c;
+  --color-line: rgba(255, 255, 255, 0.07);
+  --color-line-strong: rgba(255, 255, 255, 0.12);
+  --color-fg: #f3f5f8;
+  --color-muted: #8b929c;
+  --color-dim: #5d646e;
+  --color-sleep: #4a9eff;
+  --color-recovery: #34d399;
+  --color-strain: #38bdf8;
+  --color-alert: #f87171;
+  --color-warn: #fbbf24;
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+:root {
+  color-scheme: dark;
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-top: env(safe-area-inset-top, 0px);
+}
+
+* {
+  -webkit-tap-highlight-color: transparent;
+}
+
+html {
+  background: #05070a;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background:
+    radial-gradient(120% 80% at 50% -10%, rgba(56, 189, 248, 0.07), transparent 55%),
+    radial-gradient(90% 60% at 85% 0%, rgba(52, 211, 153, 0.05), transparent 50%),
+    #05070a;
+  color: var(--color-fg);
+  font-family: var(--font-sans);
+  min-height: 100dvh;
+  -webkit-font-smoothing: antialiased;
+  overscroll-behavior-y: none;
+}
+
+/* Rolagem discreta */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 999px;
+}
+
+/* ------------------------------------------------------------------ */
+/* Utilitários de tipografia                                          */
+/* ------------------------------------------------------------------ */
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
+}
+
+.numeral {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
+  font-weight: 600;
+}
+
+.eyebrow {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--color-muted);
+}
+
+/* ------------------------------------------------------------------ */
+/* Cartões                                                            */
+/* ------------------------------------------------------------------ */
+
+.card {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.035), rgba(255, 255, 255, 0.012));
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-line);
+  border-radius: 22px;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.04) inset,
+    0 18px 40px -28px rgba(0, 0, 0, 0.9);
+}
+
+.card-flat {
+  background: var(--color-surface-2);
+  border: 1px solid var(--color-line);
+  border-radius: 18px;
+}
+
+.press {
+  transition:
+    transform 140ms ease,
+    background-color 140ms ease,
+    border-color 140ms ease;
+}
+.press:active {
+  transform: scale(0.975);
+}
+
+/* Barra de progresso suave */
+.meter {
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  overflow: hidden;
+}
+.meter > span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  transition: width 600ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Animação de entrada dos cartões */
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.rise {
+  animation: rise 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rise,
+  .meter > span,
+  .press {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* Esconde a barra de rolagem horizontal das listas de dias */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Campos de formulário */
+.field {
+  width: 100%;
+  background: var(--color-surface-2);
+  border: 1px solid var(--color-line);
+  border-radius: 12px;
+  padding: 0.625rem 0.75rem;
+  font-size: 0.9375rem;
+  color: var(--color-fg);
+  outline: none;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+.field::placeholder {
+  color: var(--color-dim);
+}
+.field:focus {
+  border-color: rgba(56, 189, 248, 0.5);
+  background: var(--color-surface-3);
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border-radius: 14px;
+  padding: 0.7rem 1.05rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  border: 1px solid var(--color-line-strong);
+  background: var(--color-surface-3);
+  color: var(--color-fg);
+  transition: filter 140ms ease, transform 140ms ease;
+}
+.btn:active {
+  transform: scale(0.97);
+}
+.btn-primary {
+  background: linear-gradient(180deg, #e9f7ff, #bfe6ff);
+  color: #04121c;
+  border-color: transparent;
+}
+.btn-ghost {
+  background: transparent;
+}
+.btn:disabled {
+  opacity: 0.55;
 }

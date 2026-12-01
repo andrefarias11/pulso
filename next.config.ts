@@ -1,9 +1,10 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
-  cacheComponents: true,
-  partialPrefetching: true,
+  // O painel é 100% dinâmico (dados mudam a cada sincronização),
+  // então não usamos o cache de componentes do Next 16.
+  cacheComponents: false,
+  serverExternalPackages: ["pg"],
   turbopack: {
     rules: {
       "*.css": {

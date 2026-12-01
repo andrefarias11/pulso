@@ -306,3 +306,86 @@ export function normalizeSleep(input: Partial<SleepRecord>): SleepRecord {
     hrv: input.hrv ?? null,
   };
 }
+
+/* ------------------------------------------------------------------ */
+/* Esforço estimado quando só temos energia/exercício                  */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Esforço a partir de calorias ativas (fonte Apple Health).
+ *
+ * Usado quando a fonte não entrega minutos por zona de FC. A curva é a mesma
+ * ideia do esforço por zonas: saturante, para que um dia comum não zere e um
+ * dia excepcional não estoure os 21.
+ *
+ * Referências: ~300 kcal ativas ≈ dia leve, ~700 ≈ treino moderado,
+ * ~1500 ≈ dia de prova. 1200 kcal leva a ~63% da escala.
+ */
+export function strainFromActiveEnergy(activeCalories: number): number {
+  if (activeCalories <= 0) return 0;
+  return round1(clamp(MAX_STRAIN * (1 - Math.exp(-activeCalories / 1200)), 0, MAX_STRAIN));
+}
+
+/**
+ * Minutos por zona a partir de uma série de FC (batimento a batimento ou
+ * agrupada por minuto/hora).
+ *
+ * Cada leitura "vale" o intervalo até a próxima, limitado a `maxGapMinutes`
+ * para não transformar um buraco de 3 horas em 3 horas de Z5.
+ */
+export function zonesFromHeartRateSeries(
+  readings: { date: number; hr: number }[],
+  maxHr: number,
+  maxGapMinutes = 5,
+): HrZones {
+  const zones = emptyZones();
+  if (readings.length < 2) return zones;
+
+  const sorted = [...readings].sort((a, b) => a.date - b.date);
+  const cap = maxGapMinutes * 60_000;
+
+  for (let i = 0; i < sorted.length - 1; i += 1) {
+    const gap = Math.min(sorted[i + 1].date - sorted[i].date, cap);
+    if (gap <= 0) continue;
+    const zone = zoneForHr((sorted[i].hr + sorted[i + 1].hr) / 2, maxHr);
+    zones[zone] += gap / 60_000;
+  }
+
+  return {
+    z1: Math.round(zones.z1),
+    z2: Math.round(zones.z2),
+    z3: Math.round(zones.z3),
+    z4: Math.round(zones.z4),
+    z5: Math.round(zones.z5),
+  };
+}
+
+/**
+ * Esforço do dia combinando o que houver: zonas > energia ativa > passos.
+ * Devolve também de onde veio, para a interface poder ser honesta.
+ */
+export function estimateDayStrain(input: {
+  zones?: HrZones | null;
+  activeCalories?: number | null;
+  steps?: number | null;
+}): { score: number; basis: "zonas" | "energia" | "passos" | "nenhuma" } {
+  const zones = input.zones;
+  if (zones && sumZones(zones) > 0) {
+    return { score: strainFromZones(zones), basis: "zonas" };
+  }
+  if (input.activeCalories && input.activeCalories > 0) {
+    return { score: strainFromActiveEnergy(input.activeCalories), basis: "energia" };
+  }
+  if (input.steps && input.steps > 0) {
+    // Caminhada dispersa no dia: majoritariamente Z1/Z2.
+    const zonesFromSteps: HrZones = {
+      z1: Math.round(input.steps / 400),
+      z2: Math.round(input.steps / 1600),
+      z3: 0,
+      z4: 0,
+      z5: 0,
+    };
+    return { score: strainFromZones(zonesFromSteps), basis: "passos" };
+  }
+  return { score: 0, basis: "nenhuma" };
+}

@@ -286,3 +286,294 @@ test("demo: gera histórico determinístico e coerente", () => {
     assert.ok(minutos >= 0);
   }
 });
+
+/* --------------------------- Apple Health ---------------------------- */
+
+import {
+  applyHealthExport,
+  applySkinTempBaseline,
+  localDateKey,
+  parseHealthDate,
+  parseHealthExport,
+} from "../.test-build/health.js";
+import { estimateDayStrain, strainFromActiveEnergy, zonesFromHeartRateSeries } from "../.test-build/metrics.js";
+
+const TZ = "America/Fortaleza";
+const MAX_HR = 189;
+
+test("apple: entende o formato de data do Health Auto Export", () => {
+  const ms = parseHealthDate("2024-02-06 07:00:00 -0800");
+  assert.ok(ms !== null);
+  // 07:00 em -08:00 é 15:00 UTC.
+  assert.equal(new Date(ms).toISOString(), "2024-02-06T15:00:00.000Z");
+});
+
+test("apple: aceita data sem fuso e com Z", () => {
+  assert.ok(parseHealthDate("2024-02-06 07:00:00") !== null);
+  assert.ok(parseHealthDate("2024-02-06T07:00:00Z") !== null);
+  assert.equal(parseHealthDate("qualquer coisa"), null);
+  assert.equal(parseHealthDate(null), null);
+});
+
+test("apple: converte instante para o dia local do usuário", () => {
+  const ms = parseHealthDate("2024-02-06 23:30:00 -0300");
+  assert.equal(localDateKey(ms, TZ), "2024-02-06");
+  // 02:00 UTC do dia 07 ainda é dia 06 em Fortaleza (UTC-3).
+  const tarde = parseHealthDate("2024-02-07 02:00:00 +0000");
+  assert.equal(localDateKey(tarde, TZ), "2024-02-06");
+});
+
+test("apple: métricas resumidas viram um dia completo", () => {
+  const payload = {
+    data: {
+      metrics: [
+        { name: "step_count", units: "count", data: [{ qty: 8200, date: "2026-12-01 18:00:00 -0300" }] },
+        { name: "active_energy", units: "kcal", data: [{ qty: 420, date: "2026-12-01 18:00:00 -0300" }] },
+        { name: "basal_energy_burned", units: "kcal", data: [{ qty: 1500, date: "2026-12-01 18:00:00 -0300" }] },
+        { name: "heart_rate_variability", units: "ms", data: [{ qty: 62, date: "2026-12-01 07:00:00 -0300" }] },
+        { name: "resting_heart_rate", units: "count/min", data: [{ qty: 54, date: "2026-12-01 07:00:00 -0300" }] },
+        { name: "oxygen_saturation", units: "%", data: [{ qty: 0.97, date: "2026-12-01 07:00:00 -0300" }] },
+        { name: "respiratory_rate", units: "count/min", data: [{ qty: 14.5, date: "2026-12-01 07:00:00 -0300" }] },
+        {
+          name: "sleep_analysis",
+          units: "hr",
+          data: [
+            {
+              date: "2026-12-01 00:00:00 -0300",
+              totalSleep: 7.5,
+              deep: 1.5,
+              core: 3.5,
+              rem: 2.0,
+              asleep: 0.5,
+              awake: 0.3,
+              inBed: 8.0,
+              sleepStart: "2026-11-30 23:00:00 -0300",
+              sleepEnd: "2026-12-01 06:30:00 -0300",
+            },
+          ],
+        },
+      ],
+    },
+  };
+
+  const result = parseHealthExport(payload, { timezone: TZ, maxHr: MAX_HR });
+  assert.equal(result.days.length, 1);
+
+  const day = result.days[0];
+  assert.equal(day.date, "2026-12-01");
+  assert.equal(day.steps, 8200);
+  assert.equal(day.recovery.hrv, 62);
+  assert.equal(day.recovery.restingHr, 54);
+  assert.equal(day.recovery.spo2, 97, "SpO2 0,97 vira 97%");
+  assert.equal(day.sleep.totalMinutes, 450, "7,5h = 450min");
+  assert.equal(day.sleep.stages.deep, 90);
+  assert.equal(day.sleep.stages.rem, 120);
+  assert.equal(day.sleep.stages.light, 240, "core + asleep viram 'leve'");
+  assert.ok(day.strain.score > 0, "esforço estimado pela energia ativa");
+  assert.equal(day.calories, 1920, "ativa + basal");
+  assert.ok(day.sleep.bedtime && day.sleep.wakeTime, "guarda início e fim do sono");
+});
+
+test("apple: sono por segmentos é somado por fase", () => {
+  const seg = (start, end, value, qty) => ({
+    date: start,
+    start,
+    end,
+    value,
+    qty,
+  });
+
+  const payload = {
+    data: {
+      metrics: [
+        {
+          name: "sleep_analysis",
+          units: "hr",
+          data: [
+            seg("2026-11-30 23:00:00 -0300", "2026-11-30 23:30:00 -0300", "Core", 0.5),
+            seg("2026-11-30 23:30:00 -0300", "2026-12-01 00:15:00 -0300", "Deep", 0.75),
+            seg("2026-12-01 00:15:00 -0300", "2026-12-01 01:15:00 -0300", "REM", 1.0),
+            seg("2026-12-01 01:15:00 -0300", "2026-12-01 01:30:00 -0300", "Awake", 0.25),
+            seg("2026-12-01 01:30:00 -0300", "2026-12-01 03:00:00 -0300", "Core", 1.5),
+          ],
+        },
+      ],
+    },
+  };
+
+  const result = parseHealthExport(payload, { timezone: TZ, maxHr: MAX_HR });
+  const day = result.days[0];
+
+  // O sono termina em 01/12, então o dia é 01/12.
+  assert.equal(day.date, "2026-12-01");
+  assert.equal(day.sleep.stages.deep, 45);
+  assert.equal(day.sleep.stages.rem, 60);
+  assert.equal(day.sleep.stages.light, 120, "0,5h + 1,5h de core");
+  assert.equal(day.sleep.stages.awake, 15);
+  assert.equal(day.sleep.totalMinutes, 225, "profundo + REM + leve");
+});
+
+test("apple: treino vira atividade com FC e distância", () => {
+  const payload = {
+    data: {
+      workouts: [
+        {
+          id: "550e8400-e29b-41d4-a716-446655440000",
+          name: "Running",
+          start: "2026-12-01 07:00:00 -0300",
+          end: "2026-12-01 07:30:00 -0300",
+          duration: 1800,
+          distance: { qty: 3.5, units: "mi" },
+          activeEnergyBurned: { qty: 350, units: "kcal" },
+          heartRate: { min: { qty: 120 }, avg: { qty: 150 }, max: { qty: 175 } },
+        },
+      ],
+    },
+  };
+
+  const result = parseHealthExport(payload, { timezone: TZ, maxHr: MAX_HR });
+  assert.equal(result.activities.length, 1);
+
+  const act = result.activities[0];
+  assert.equal(act.type, "corrida");
+  assert.equal(act.date, "2026-12-01");
+  assert.equal(act.durationMinutes, 30);
+  assert.equal(act.avgHr, 150);
+  assert.equal(act.maxHr, 175);
+  assert.equal(act.calories, 350);
+  assert.equal(act.distanceKm, 5.63, "3,5 milhas viram km");
+  assert.equal(act.id, "health-550e8400-e29b-41d4-a716-446655440000");
+});
+
+test("apple: zonas saem da série de FC do treino", () => {
+  const payload = {
+    data: {
+      workouts: [
+        {
+          id: "w1",
+          name: "Traditional Strength Training",
+          start: "2026-12-01 18:00:00 -0300",
+          duration: 2700,
+          heartRateData: [
+            { date: "2026-12-01 18:00:00 -0300", Avg: 110 },
+            { date: "2026-12-01 18:01:00 -0300", Avg: 140 },
+            { date: "2026-12-01 18:02:00 -0300", Avg: 160 },
+            { date: "2026-12-01 18:03:00 -0300", Avg: 175 },
+          ],
+        },
+      ],
+    },
+  };
+
+  const result = parseHealthExport(payload, { timezone: TZ, maxHr: MAX_HR });
+  const act = result.activities[0];
+  assert.equal(act.type, "forca");
+  assert.ok(act.hrZoneMinutes, "zonas calculadas a partir da série");
+  assert.ok(sumZones(act.hrZoneMinutes) > 0);
+});
+
+test("apple: treino repetido não duplica", () => {
+  const payload = {
+    data: {
+      workouts: [
+        { id: "repetido", name: "Cycling", start: "2026-12-01 06:00:00 -0300", duration: 3600 },
+      ],
+    },
+  };
+
+  const db = emptyDatabase();
+  const first = applyHealthExport(db, payload, { timezone: TZ });
+  const second = applyHealthExport(db, payload, { timezone: TZ });
+
+  assert.equal(first.activitiesAdded, 1);
+  assert.equal(second.activitiesAdded, 0, "mesmo id não entra duas vezes");
+  assert.equal(db.activities.length, 1);
+});
+
+test("apple: mesclagem preserva dados que já existiam", () => {
+  const db = emptyDatabase();
+  db.days["2026-12-01"] = {
+    date: "2026-12-01",
+    sleep: null,
+    recovery: null,
+    strain: null,
+    steps: 0,
+    calories: 0,
+    stress: 42,
+    source: "manual",
+    updatedAt: new Date().toISOString(),
+  };
+
+  applyHealthExport(
+    db,
+    { data: { metrics: [{ name: "step_count", units: "count", data: [{ qty: 9000, date: "2026-12-01 12:00:00 -0300" }] }] } },
+    { timezone: TZ },
+  );
+
+  assert.equal(db.days["2026-12-01"].steps, 9000);
+  assert.equal(db.days["2026-12-01"].stress, 42, "estresse registrado à mão sobrevive");
+});
+
+test("apple: payload vazio avisa em vez de explodir", () => {
+  const result = parseHealthExport({}, { timezone: TZ, maxHr: MAX_HR });
+  assert.equal(result.days.length, 0);
+  assert.ok(result.warnings.length > 0);
+});
+
+test("apple: métrica desconhecida é listada, não quebra", () => {
+  const result = parseHealthExport(
+    { data: { metrics: [{ name: "flights_climbed", units: "count", data: [{ qty: 12, date: "2026-12-01 12:00:00 -0300" }] }] } },
+    { timezone: TZ, maxHr: MAX_HR },
+  );
+  assert.deepEqual(result.metricsIgnored, ["flights_climbed"]);
+});
+
+test("apple: temperatura da pele vira desvio da própria base", () => {
+  const db = emptyDatabase();
+  const mk = (date, temp) => ({
+    data: {
+      metrics: [
+        { name: "apple_sleeping_wrist_temperature", units: "degC", data: [{ qty: temp, date: `${date} 07:00:00 -0300` }] },
+        { name: "heart_rate_variability", units: "ms", data: [{ qty: 60, date: `${date} 07:00:00 -0300` }] },
+      ],
+    },
+  });
+
+  applyHealthExport(db, mk("2026-11-01", 35.0), { timezone: TZ });
+  applyHealthExport(db, mk("2026-11-02", 35.1), { timezone: TZ });
+  applyHealthExport(db, mk("2026-11-03", 35.0), { timezone: TZ });
+  applyHealthExport(db, mk("2026-11-04", 35.8), { timezone: TZ });
+
+  const last = db.days["2026-11-04"];
+  assert.ok(last.skinTempC > 35.5, "guarda o valor absoluto");
+  assert.ok(last.recovery.skinTempDelta >= 0.5, `desvio esperado ~0,8°C, veio ${last.recovery.skinTempDelta}`);
+});
+
+test("esforço por energia: satura e nunca estoura", () => {
+  assert.equal(strainFromActiveEnergy(0), 0);
+  assert.ok(strainFromActiveEnergy(300) < strainFromActiveEnergy(900));
+  assert.ok(strainFromActiveEnergy(5000) <= 21);
+});
+
+test("zonas por série: intervalos longos são limitados", () => {
+  const zones = zonesFromHeartRateSeries(
+    [
+      { date: 0, hr: 170 },
+      { date: 60_000, hr: 170 },
+      // salto de 3 horas: não pode virar 180 minutos de Z4
+    ],
+    189,
+    5,
+  );
+  assert.ok(sumZones(zones) <= 5, `esperava <= 5 min, veio ${sumZones(zones)}`);
+});
+
+test("esforço do dia informa a base usada", () => {
+  assert.equal(estimateDayStrain({ steps: 9000 }).basis, "passos");
+  assert.equal(estimateDayStrain({ activeCalories: 500 }).basis, "energia");
+  assert.equal(
+    estimateDayStrain({ zones: { z1: 10, z2: 0, z3: 0, z4: 0, z5: 0 } }).basis,
+    "zonas",
+  );
+  assert.equal(estimateDayStrain({}).basis, "nenhuma");
+});

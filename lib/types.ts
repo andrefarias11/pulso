@@ -56,8 +56,13 @@ export type DayRecord = {
   steps: number;
   calories: number;
   stress?: number | null; // 0-100
-  source: string; // 'manual' | 'csv' | 'atalho-ios' | 'demo' ...
+  source: string; // 'manual' | 'csv' | 'apple-health' | 'demo' ...
   updatedAt: string; // ISO
+  /**
+   * Temperatura do pulso em valor absoluto (°C), como o Apple Health entrega.
+   * O desvio da linha de base vai em `recovery.skinTempDelta`.
+   */
+  skinTempC?: number | null;
 };
 
 export type Activity = {

@@ -12,6 +12,11 @@ export default async function ConexoesPage() {
   const lastDay = Object.values(db.days).sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1))[0];
   const hasToken = db.tokens.length > 0;
 
+  const headers = await import("next/headers").then((m) => m.headers());
+  const host = headers.get("x-forwarded-host") ?? headers.get("host") ?? "localhost:3000";
+  const proto = headers.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
+  const endpoint = `${proto}://${host}`;
+
   return (
     <>
       <PageHeader title="Conexões" subtitle="De onde vêm os seus dados" back="/" />
@@ -47,33 +52,94 @@ export default async function ConexoesPage() {
           )}
         </Card>
 
-        {/* Como conectar */}
-        <Card>
-          <SectionTitle>Como conectar o Redmi Watch 5</SectionTitle>
+        {/* Caminho automático: Apple Health */}
+        <Card className="border-[rgba(52,211,153,0.28)]">
+          <div className="flex items-start justify-between gap-2">
+            <SectionTitle>1 · Automático (recomendado)</SectionTitle>
+            <Pill color="#34D399">sem digitar nada</Pill>
+          </div>
+
           <p className="text-[11.5px] leading-relaxed text-[var(--color-muted)]">
-            A Xiaomi <strong className="text-[var(--color-fg)]">não publica API</strong> para o Mi Fitness e no iPhone
-            não existe Health Connect. O relógio fala com o app Mi Fitness; para tirar os dados de lá existem três
-            caminhos reais:
+            O Mi Fitness escreve no <strong className="text-[var(--color-fg)]">Apple Health</strong>. O app{" "}
+            <strong className="text-[var(--color-fg)]">Health Auto Export</strong> lê o Health e envia o JSON para o
+            Pulso a cada N minutos. Você configura uma vez e nunca mais mexe.
           </p>
 
           <div className="mt-3 space-y-2.5">
             <Route
               n="1"
-              title="Atalho do iOS"
-              tag="recomendado"
+              title="Instale o Health Auto Export"
+              tag="App Store"
               color="#34D399"
-              body="Um Atalho pergunta os números do dia e envia por HTTP para o Pulso. Sem jailbreak, sem servidor extra."
+              body="Gratuito para configurar. Ao abrir, permita o acesso às métricas que quer exportar (passos, sono, HRV, FC de repouso, energia ativa)."
             />
             <Route
               n="2"
-              title="CSV do Mi Fitness"
-              tag="histórico"
-              color="#38BDF8"
-              body="Você pede a exportação na conta Xiaomi, recebe um ZIP com CSVs e importa aqui de uma vez."
+              title="Crie uma automação REST API"
+              tag="Export → Automated"
+              color="#34D399"
+              body={`Tipo: REST API. URL: ${endpoint}/api/health. Cabeçalho Authorization = Bearer <seu token>. Formato JSON. Frequência: a cada 1 hora.`}
             />
             <Route
               n="3"
-              title="Ponte via Android / nuvem"
+              title="Repita para treinos"
+              tag="2ª automação"
+              color="#34D399"
+              body="O app exporta um tipo de dado por automação. Crie uma segunda automação com Data Type = Workouts, mesma URL e mesmo token."
+            />
+            <Route
+              n="4"
+              title="Rode o upload manual"
+              tag="Manual Upload"
+              color="#34D399"
+              body="Em cada automação, use Manual Upload com um intervalo de datas para trazer o histórico de uma vez."
+            />
+          </div>
+
+          <div className="mt-3 rounded-xl bg-[var(--color-surface-2)] px-3 py-2.5">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.09em] text-[var(--color-muted)]">
+              Cole isto na automação
+            </p>
+            <div className="mt-1.5 space-y-1.5">
+              <CopyLine label="URL" value={`${endpoint}/api/health`} />
+              <CopyLine label="Método" value="POST" />
+              <CopyLine label="Cabeçalho" value="Authorization: Bearer SEU_TOKEN" />
+              <CopyLine label="Formato" value="JSON" />
+            </div>
+          </div>
+
+          <p className="mt-2 text-[10px] leading-relaxed text-[var(--color-dim)]">
+            O iPhone precisa estar desbloqueado quando o app lê o Health, e o iOS não garante a hora exata das execuções
+            em segundo plano. Na prática: os dados chegam algumas vezes por dia, sem você fazer nada.
+          </p>
+        </Card>
+
+        {/* Caminhos manuais */}
+        <Card>
+          <SectionTitle>Outros caminhos</SectionTitle>
+          <p className="text-[11px] leading-relaxed text-[var(--color-muted)]">
+            A Xiaomi não publica API para o Mi Fitness e no iPhone não existe Health Connect. Além do Apple Health,
+            restam estas opções:
+          </p>
+
+          <div className="mt-3 space-y-2.5">
+            <Route
+              n="2"
+              title="Atalho do iOS"
+              tag="manual"
+              color="#38BDF8"
+              body="Um Atalho pergunta os números do dia e envia para /api/ingest. Útil para o que o Health não tem, como zonas de FC."
+            />
+            <Route
+              n="3"
+              title="CSV do Mi Fitness"
+              tag="histórico"
+              color="#38BDF8"
+              body="Exportação da conta Xiaomi, recebida como ZIP com CSVs. Bom para semear meses de histórico."
+            />
+            <Route
+              n="4"
+              title="Ponte via Android"
               tag="automático"
               color="#FBBF24"
               body="Gadgetbridge pareia o Redmi Watch 5 direto e exporta tudo; um script envia ao Pulso. Também há a nuvem da Xiaomi, mas é API não oficial."
@@ -83,7 +149,7 @@ export default async function ConexoesPage() {
 
         {/* Tokens */}
         <div>
-          <SectionTitle>1 · Tokens de envio</SectionTitle>
+          <SectionTitle>2 · Tokens de envio</SectionTitle>
           <Card className="space-y-3">
             <p className="text-[11px] leading-relaxed text-[var(--color-muted)]">
               O token é a senha do seu Atalho. Guardamos só o hash — se o banco vazar, ninguém reconstrói o token.
@@ -94,7 +160,7 @@ export default async function ConexoesPage() {
 
         {/* Atalho */}
         <div>
-          <SectionTitle>2 · Montando o Atalho</SectionTitle>
+          <SectionTitle>3 · Atalho do iOS (manual)</SectionTitle>
           <Card>
             <ol className="space-y-3">
               <Step n={1} title="Gere um token acima" />
@@ -152,7 +218,7 @@ export default async function ConexoesPage() {
 
         {/* CSV */}
         <div>
-          <SectionTitle>3 · Importar CSV</SectionTitle>
+          <SectionTitle>4 · Importar CSV</SectionTitle>
           <Card className="space-y-3">
             <p className="text-[11px] leading-relaxed text-[var(--color-muted)]">
               Aceita exportações do Mi Fitness, Xiaomi Home, Google Fit e planilhas próprias. O importador reconhece
@@ -251,5 +317,18 @@ function Step({ n, title, children }: { n: number; title: string; children?: Rea
         {children ? <p className="mt-0.5 text-[10.5px] leading-relaxed text-[var(--color-muted)]">{children}</p> : null}
       </div>
     </li>
+  );
+}
+
+/** Linha de configuração com botão de copiar. */
+function CopyLine({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex items-center justify-between gap-2">
+      <div className="min-w-0">
+        <p className="text-[9px] uppercase tracking-[0.08em] text-[var(--color-dim)]">{label}</p>
+        <p className="truncate font-mono text-[10.5px] text-[var(--color-fg)]">{value}</p>
+      </div>
+      <CopyButton value={value} label="copiar" className="shrink-0 px-2 py-1 text-[9.5px]" />
+    </div>
   );
 }

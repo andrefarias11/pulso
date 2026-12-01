@@ -2,7 +2,17 @@
 
 Painel pessoal de **sono, recuperação e esforço** para acompanhar o dia a dia com o Redmi Watch 5 — feito para virar app no iPhone (PWA), sem loja de aplicativos.
 
-Interface em português, tema escuro, três anéis no topo (sono, recuperação, esforço) e um painel por dia, no espírito da referência que você mandou.
+Interface em português, tema escuro, anéis no topo (sono, recuperação, esforço, estresse) e um painel por dia.
+
+<p align="center">
+  <img src="docs/painel-hoje.jpg" width="220" alt="Painel de hoje">
+  <img src="docs/recuperacao.jpg" width="220" alt="Recuperação">
+  <img src="docs/sono.jpg" width="220" alt="Sono">
+</p>
+<p align="center">
+  <img src="docs/treinos.jpg" width="220" alt="Treinos">
+  <img src="docs/conexoes.jpg" width="220" alt="Conexões">
+</p>
 
 ```
 npm install

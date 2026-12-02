@@ -8,7 +8,7 @@
 
 import { todayInTz } from "./date";
 import { maxHrFromSettings } from "./defaults";
-import { normalizeSleep, strainFromSession, strainFromZones } from "./metrics";
+import { normalizeSleep, strainFromActiveEnergy, strainFromSession, strainFromZones } from "./metrics";
 import type {
   Activity,
   ActivityType,
@@ -283,10 +283,18 @@ export function applyIngest(
   }
 
   /* ---------------------------- Recuperação ---------------------------- */
-  const hrv = pickNum(recoveryRaw, ["hrv", "vfc", "hrv_ms"]) ?? pickNum(body, ["hrv", "vfc"]);
-  const restingHr =
+  /*
+   * Zero não é medição válida para estes sinais. No Atalhos do iOS, uma
+   * variável que não coletou nada costuma chegar como "0" — e antes isso
+   * criava um registro de recuperação com FC de repouso 0 bpm.
+   */
+  const positive = (value: number | null): number | null => (value !== null && value > 0 ? value : null);
+
+  const hrv = positive(pickNum(recoveryRaw, ["hrv", "vfc", "hrv_ms"]) ?? pickNum(body, ["hrv", "vfc"]));
+  const restingHr = positive(
     pickNum(recoveryRaw, ["restingHr", "resting_hr", "rhr", "fcRepouso"]) ??
-    pickNum(body, ["resting_hr", "restingHr", "rhr", "fc_repouso"]);
+      pickNum(body, ["resting_hr", "restingHr", "rhr", "fc_repouso"]),
+  );
   const spo2 = pickNum(recoveryRaw, ["spo2", "SpO2", "oxigenio"]) ?? pickNum(body, ["spo2"]);
   const respiratoryRate =
     pickNum(recoveryRaw, ["respiratoryRate", "respiratory_rate", "respiracao"]) ??
@@ -318,15 +326,30 @@ export function applyIngest(
   /* ------------------------------ Esforço ------------------------------ */
   const zones = normalizeZones(strainRaw, body);
   const strainDirect = pickNum(strainRaw, ["score", "nota"]) ?? pickNum(body, ["strain_score"]);
-  const activeCalories =
+  const activeCalories = positive(
     pickNum(strainRaw, ["activeCalories", "active_calories", "caloriasAtivas"]) ??
-    pickNum(body, ["active_calories"]);
+      pickNum(body, ["active_calories"]),
+  );
 
-  if (zones || strainDirect !== null) {
+  /*
+   * Energia ativa sozinha também é dado de esforço: o Atalho do iOS manda
+   * `active_calories` sem zonas de FC. Antes, sem zonas nem nota, esse valor
+   * era descartado em silêncio e o esforço do dia ficava zerado.
+   */
+  if (zones || strainDirect !== null || activeCalories !== null) {
+    const zonesForScore = zones ?? next.strain?.hrZoneMinutes ?? { z1: 0, z2: 0, z3: 0, z4: 0, z5: 0 };
+    const score =
+      strainDirect ??
+      (zones
+        ? strainFromZones(zones)
+        : activeCalories !== null
+          ? strainFromActiveEnergy(activeCalories)
+          : next.strain?.score ?? 0);
+
     next.strain = {
-      score: strainDirect ?? strainFromZones(zones ?? { z1: 0, z2: 0, z3: 0, z4: 0, z5: 0 }),
+      score,
       activeCalories: activeCalories ?? next.strain?.activeCalories ?? 0,
-      hrZoneMinutes: zones ?? next.strain?.hrZoneMinutes ?? { z1: 0, z2: 0, z3: 0, z4: 0, z5: 0 },
+      hrZoneMinutes: zonesForScore,
     };
     updated.push("esforço");
   }

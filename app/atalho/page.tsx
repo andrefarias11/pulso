@@ -2,6 +2,7 @@ import Link from "next/link";
 import { readDb } from "@/lib/store";
 import { Card, PageHeader, Pill, SectionTitle } from "@/components/ui";
 import { CopyButton } from "@/components/copy-button";
+import { TestarEnvio } from "@/components/testar-envio";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Automação gratuita" };
@@ -41,6 +42,15 @@ export default async function AtalhoPage() {
               ligue <em>Acesso a Dados de Saúde</em>. Sem isso, o atalho não encontra nenhuma amostra.
             </p>
           </div>
+        </Card>
+
+        <Card className="border-[rgba(56,189,248,0.28)]">
+          <SectionTitle>Teste antes de montar</SectionTitle>
+          <p className="mb-3 text-[11px] leading-relaxed text-[var(--color-muted)]">
+            Montar o atalho leva alguns minutos. Vale confirmar que token e URL funcionam{" "}
+            <strong className="text-[var(--color-fg)]">antes</strong> — o erro mais comum é token copiado errado.
+          </p>
+          <TestarEnvio />
         </Card>
 
         <Card>

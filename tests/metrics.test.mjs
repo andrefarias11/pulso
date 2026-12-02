@@ -1041,3 +1041,50 @@ test("xml: parser em blocos dá o mesmo resultado que de uma vez", () => {
     inteiro.days.map((d) => [d.date, d.steps]),
   );
 });
+
+test("ingestão: energia ativa sozinha vira esforço", () => {
+  // Corpo exato documentado para o Atalho do iOS: sem zonas de FC.
+  const db = freshDb();
+  const result = applyIngest(db, {
+    steps: 8200,
+    hrv: 62,
+    resting_hr: 54,
+    active_calories: 430,
+    sleep_minutes: 445,
+  });
+
+  const day = db.days[result.date];
+  assert.equal(day.steps, 8200);
+  assert.equal(day.recovery.hrv, 62);
+  assert.equal(day.recovery.restingHr, 54);
+  assert.equal(day.strain.activeCalories, 430, "energia não pode ser descartada");
+  assert.ok(day.strain.score > 0, `esforço deveria vir da energia, veio ${day.strain.score}`);
+  assert.ok(result.updated.includes("esforço"));
+});
+
+test("ingestão: zonas continuam tendo prioridade sobre a energia", () => {
+  const db = freshDb();
+  applyIngest(db, {
+    date: "2026-11-25",
+    z1: 10, z2: 30, z3: 25, z4: 10, z5: 2,
+    active_calories: 200,
+  });
+  const day = db.days["2026-11-25"];
+  assert.equal(day.strain.activeCalories, 200, "guarda a energia");
+  // Zonas dão esforço maior que 200 kcal sozinhas.
+  assert.ok(day.strain.score > strainFromActiveEnergy(200));
+});
+
+test("ingestão: valores vazios do Atalho não quebram", () => {
+  // No Atalhos, uma variável vazia pode chegar como "" ou "0".
+  const db = freshDb();
+  const result = applyIngest(db, {
+    steps: "8200",
+    hrv: "",
+    resting_hr: "0",
+    active_calories: "",
+  });
+  const day = db.days[result.date];
+  assert.equal(day.steps, 8200);
+  assert.equal(day.recovery, null, "HRV vazia não cria recuperação falsa");
+});

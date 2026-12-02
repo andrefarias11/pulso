@@ -803,3 +803,50 @@ test("sync: concordância em português", () => {
   );
   assert.equal(treinosParados.worstPhrase, "Treinos parados");
 });
+
+/* -------------------------- Diagnóstico do Redis --------------------- */
+
+test("storage: Vercel sem Redis cai para memória (não tenta escrever disco)", async () => {
+  const { storageMode } = await import("../.test-build/store.js");
+  const antes = { ...process.env };
+  try {
+    delete process.env.KV_REST_API_URL;
+    delete process.env.KV_REST_API_TOKEN;
+    delete process.env.UPSTASH_REDIS_REST_URL;
+    delete process.env.UPSTASH_REDIS_REST_TOKEN;
+    delete process.env.PULSO_DATA_FILE;
+
+    process.env.VERCEL = "1";
+    assert.equal(storageMode(), "memory");
+
+    // Localmente (sem VERCEL) o arquivo é o padrão.
+    delete process.env.VERCEL;
+    assert.equal(storageMode(), "file");
+
+    // Com as variáveis REST, Redis vence tudo.
+    process.env.KV_REST_API_URL = "https://exemplo.upstash.io";
+    process.env.KV_REST_API_TOKEN = "x";
+    assert.equal(storageMode(), "redis");
+  } finally {
+    for (const key of Object.keys(process.env)) {
+      if (!(key in antes)) delete process.env[key];
+    }
+    Object.assign(process.env, antes);
+  }
+});
+
+test("storage: só URL sem token não é Redis", async () => {
+  const { storageMode } = await import("../.test-build/store.js");
+  const antes = { ...process.env };
+  try {
+    delete process.env.KV_REST_API_TOKEN;
+    delete process.env.UPSTASH_REDIS_REST_TOKEN;
+    process.env.KV_REST_API_URL = "https://exemplo.upstash.io";
+    assert.notEqual(storageMode(), "redis", "sem token o modo não pode ser redis");
+  } finally {
+    for (const key of Object.keys(process.env)) {
+      if (!(key in antes)) delete process.env[key];
+    }
+    Object.assign(process.env, antes);
+  }
+});

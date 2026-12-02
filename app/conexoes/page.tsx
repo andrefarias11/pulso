@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { PageHeader, Card, SectionTitle, Row, Pill, Divider } from "@/components/ui";
 import { readDb, storageDescription, storageMode } from "@/lib/store";
 import { CopyButton } from "@/components/copy-button";
@@ -50,6 +51,38 @@ export default async function ConexoesPage() {
         </Card>
 
         <SyncStatusCard sync={db.sync} storage={storageDescription()} />
+
+        {mode !== "redis" ? (
+          <Link
+            href="/diagnostico"
+            className="press flex items-center gap-2.5 rounded-xl border border-[rgba(248,113,113,0.35)] bg-[rgba(248,113,113,0.08)] px-3 py-2.5"
+          >
+            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[rgba(248,113,113,0.2)] text-[11px] font-bold text-[var(--color-alert)]">
+              !
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="text-[11.5px] font-semibold text-[var(--color-alert)]">
+                Dados não estão sendo salvos
+              </p>
+              <p className="text-[10.5px] text-[var(--color-muted)]">
+                O Upstash não está ativo · toque para diagnosticar
+              </p>
+            </div>
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden className="shrink-0">
+              <path d="M9 6l6 6-6 6" stroke="var(--color-alert)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </Link>
+        ) : (
+          <Link
+            href="/diagnostico"
+            className="press flex items-center justify-between rounded-xl border border-[var(--color-line)] bg-[var(--color-surface-2)] px-3 py-2.5"
+          >
+            <p className="text-[11.5px] text-[var(--color-muted)]">Testar a conexão com o banco</p>
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M9 6l6 6-6 6" stroke="var(--color-dim)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </Link>
+        )}
 
         {/* Caminho automático: Apple Health */}
         <Card className="border-[rgba(52,211,153,0.28)]">

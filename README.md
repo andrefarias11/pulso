@@ -12,13 +12,13 @@ Interface em português, tema escuro, anéis no topo (sono, recuperação, esfor
 <p align="center">
   <img src="docs/treinos.jpg" width="220" alt="Treinos">
   <img src="docs/conexoes-full.jpg" width="220" alt="Conexões e estado da sincronização">
-  <img src="docs/home-alerta.jpg" width="220" alt="Aviso de sincronização parada">
+  <img src="docs/diagnostico.jpg" width="220" alt="Diagnóstico da persistência">
 </p>
 
 ```
 npm install
 npm run dev      # http://localhost:3000
-npm test         # 59 testes das fórmulas, parsers, Apple Health e sync
+npm test         # 61 testes das fórmulas, parsers, Apple Health e sync
 npm run build    # build de produção
 ```
 
@@ -264,13 +264,48 @@ O disco da Vercel é **somente leitura** e as funções são efêmeras. Sem banc
 
 O app detecta sozinho: Redis → arquivo local → memória. Você não precisa mexer em código.
 
-### 6.3 Instalar no iPhone
+### 6.3 Confirmar que o Upstash está funcionando
+
+O selo "nuvem" na tela de Conexões só prova que as variáveis existem — não que
+o banco responde. Para testar de verdade, abra:
+
+```
+https://SEU-APP.vercel.app/diagnostico
+```
+
+(ou `GET /api/diagnostico`, que devolve o mesmo em JSON)
+
+O diagnóstico faz uma conexão real, grava uma chave temporária, lê de volta e
+apaga. Três verificações: **Conexão**, **Escrita e leitura** e **Dados do Pulso**.
+
+| O que aparece | Significado | O que fazer |
+| --- | --- | --- |
+| Tudo verde | Persistindo | Nada |
+| "Memória temporária" | Nenhuma variável | Conecte o Upstash e refaça o deploy |
+| "TCP — o Pulso usa REST" | Conectou pelo tipo errado | Copie a URL/token da aba **REST API** da Upstash |
+| "O banco recusou a autenticação (401)" | Token errado ou rotacionado | Gere/copie o token de novo e refaça o deploy |
+| "A URL do Redis não existe" | URL inválida | Confira `KV_REST_API_URL` |
+
+**Atenção ao nome das variáveis.** O Pulso usa a API REST:
+
+- ✅ `KV_REST_API_URL` + `KV_REST_API_TOKEN`
+- ✅ `UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN`
+- ❌ `KV_URL` / `REDIS_URL` — são conexão TCP, não servem
+
+A integração da Vercel normalmente injeta as variáveis certas. Se você criou o
+banco direto no painel da Upstash, copie os valores da aba **REST API** (não da
+aba *Connect*).
+
+**Variáveis novas só valem em deploys novos** — sempre faça Redeploy depois de
+alterar.
+
+### 6.4 Instalar no iPhone
 
 1. Abra a URL no **Safari** (precisa ser Safari; Chrome no iOS não instala PWA).
 2. **Compartilhar** → **Adicionar à Tela de Início**.
 3. Abra pelo ícone: roda em tela cheia, sem barra de endereço, e o service worker guarda as telas para consulta offline.
 
-### 6.4 Segurança
+### 6.5 Segurança
 
 O Pulso não tem login: a URL é pública para leitura e os tokens protegem a escrita. Para um app pessoal isso costuma bastar. Se quiser fechar de vez:
 
@@ -325,6 +360,8 @@ app/
   api/health/           POST do Health Auto Export (Apple Health)
   api/ingest/           POST manual, autenticado por token
   api/export/           backup JSON
+  api/diagnostico/      teste real da persistência (Redis)
+  diagnostico/          mesma verificação em tela
   manifest.ts           manifesto do PWA
   actions.ts            Server Actions (tudo que grava)
 components/             UI, gráficos SVG, formulários
@@ -339,7 +376,7 @@ lib/
   csv.ts                parser e reconhecimento de colunas
   seed.ts               dados de demonstração determinísticos
   date.ts               datas por fuso, sem armadilha de UTC
-tests/                  59 testes (node:test, sem dependências)
+tests/                  61 testes (node:test, sem dependências)
 public/sw.js            service worker (offline de leitura)
 scripts/generate-icons.mjs  gera os ícones do PWA sem bibliotecas
 ```
@@ -351,7 +388,7 @@ scripts/generate-icons.mjs  gera os ícones do PWA sem bibliotecas
 | `npm run dev` | Servidor de desenvolvimento |
 | `npm run build` | Build de produção |
 | `npm start` | Roda o build |
-| `npm test` | Testes das fórmulas, ingestão, CSV, Apple Health e sync |
+| `npm test` | Testes das fórmulas, ingestão, CSV, Apple Health, sync e storage |
 | `npm run lint` | Checagem de tipos |
 | `npm run icons` | Regenera os ícones em `public/icons` |
 

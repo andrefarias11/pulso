@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { applyHealthExport } from "@/lib/health";
+import { applyHealthExport, decodeHeaderText } from "@/lib/health";
 import { mutateDb } from "@/lib/store";
 import { extractToken, findToken } from "@/lib/token";
 
@@ -46,7 +46,7 @@ export async function POST(request: Request) {
   }
 
   const token = extractToken(request, payload);
-  const automation = request.headers.get("automation-name") ?? null;
+  const automation = decodeHeaderText(request.headers.get("automation-name"));
 
   let summary: {
     days: number;
@@ -78,6 +78,29 @@ export async function POST(request: Request) {
         metricsIgnored: applied.metricsIgnored,
         warnings: applied.warnings,
       };
+
+      // Guarda o resumo para a tela de Conexões mostrar que a sincronização
+      // está viva — e o que chegou na última rodada. Métricas e treinos vêm
+      // de automações diferentes, então cada um tem seu próprio registro.
+      const record = {
+        at: new Date().toISOString(),
+        automation,
+        days: summary.days,
+        activities: summary.activitiesAdded,
+        metricsSeen: summary.metricsSeen,
+        metricsIgnored: summary.metricsIgnored,
+        dates: summary.dates,
+        warnings: summary.warnings,
+      };
+
+      const isWorkoutExport = summary.days === 0 && summary.activitiesAdded > 0;
+      if (isWorkoutExport) {
+        db.sync.healthWorkouts = record;
+      } else {
+        db.sync.healthMetrics = record;
+      }
+      db.sync.healthCount += 1;
+
       return db;
     });
 

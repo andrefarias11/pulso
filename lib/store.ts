@@ -83,7 +83,7 @@ async function readFileDb(): Promise<Database | null> {
     // O caminho vem de uma variável de ambiente, então o bundler não consegue
     // provar que é estático — o ignore evita rastrear o projeto inteiro.
     const raw = await fs.readFile(/*turbopackIgnore: true*/ DATA_FILE, "utf8");
-    return normalize(JSON.parse(raw));
+    return normalizeDb(JSON.parse(raw));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw error;
@@ -103,8 +103,12 @@ const globalStore = globalThis as unknown as { __pulsoDb?: Database | null };
 
 /* --------------------------------- API --------------------------------- */
 
-/** Garante que um JSON antigo/incompleto não quebre o app. */
-function normalize(input: unknown): Database {
+/**
+ * Garante que um JSON antigo/incompleto não quebre o app.
+ * Exportada para os testes: é aqui que bancos de versões anteriores são
+ * remendados quando ganham campos novos.
+ */
+export function normalizeDb(input: unknown): Database {
   const base = emptyDatabase();
   if (!input || typeof input !== "object") return base;
   const db = input as Partial<Database>;
@@ -117,6 +121,12 @@ function normalize(input: unknown): Database {
     plan: { ...base.plan, ...(db.plan ?? {}) },
     settings: { ...base.settings, ...(db.settings ?? {}) },
     tokens: Array.isArray(db.tokens) ? db.tokens : [],
+    sync: {
+      ...base.sync,
+      ...(db.sync ?? {}),
+      healthCount: db.sync?.healthCount ?? 0,
+      ingestCount: db.sync?.ingestCount ?? 0,
+    },
     seeded: Boolean(db.seeded),
   };
 }
@@ -128,7 +138,7 @@ export async function readDb(): Promise<Database> {
     const raw = await redisCommand(`get/${REDIS_KEY}`);
     if (typeof raw !== "string" || raw.length === 0) return emptyDatabase();
     try {
-      return normalize(JSON.parse(raw));
+      return normalizeDb(JSON.parse(raw));
     } catch {
       return emptyDatabase();
     }
@@ -168,14 +178,14 @@ export async function mutateDb(
   if (storageMode() === "file") {
     return serialize(async () => {
       const current = (await readFileDb()) ?? emptyDatabase();
-      const next = normalize(await fn(current));
+      const next = normalizeDb(await fn(current));
       await writeFileDb(next);
       return next;
     });
   }
 
   const current = await readDb();
-  const next = normalize(await fn(current));
+  const next = normalizeDb(await fn(current));
   await writeDb(next);
   return next;
 }

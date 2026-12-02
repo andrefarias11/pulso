@@ -26,6 +26,13 @@ export function emptyDatabase(): Database {
     plan: { ...DEFAULT_PLAN },
     settings: { ...DEFAULT_SETTINGS },
     tokens: [],
+    sync: {
+      healthMetrics: null,
+      healthWorkouts: null,
+      ingest: null,
+      healthCount: 0,
+      ingestCount: 0,
+    },
     seeded: false,
   };
 }

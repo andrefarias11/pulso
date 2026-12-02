@@ -147,3 +147,27 @@ export function recommendedBedtime(
     hour12: false,
   }).format(bed);
 }
+
+/** "agora", "há 12 min", "há 3 h", "há 2 dias". */
+export function relativeFromNow(iso: string | null | undefined, now = Date.now()): string {
+  if (!iso) return "nunca";
+  const at = Date.parse(iso);
+  if (Number.isNaN(at)) return "nunca";
+
+  const diff = now - at;
+  if (diff < 0) return "agora";
+  if (diff < 60_000) return "agora";
+
+  const minutes = Math.floor(diff / 60_000);
+  if (minutes < 60) return `há ${minutes} min`;
+
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `há ${hours} h`;
+
+  const days = Math.floor(hours / 24);
+  if (days === 1) return "há 1 dia";
+  if (days < 30) return `há ${days} dias`;
+
+  const months = Math.floor(days / 30);
+  return months <= 1 ? "há 1 mês" : `há ${months} meses`;
+}

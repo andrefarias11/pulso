@@ -292,6 +292,7 @@ test("demo: gera histórico determinístico e coerente", () => {
 import {
   applyHealthExport,
   applySkinTempBaseline,
+  decodeHeaderText,
   localDateKey,
   parseHealthDate,
   parseHealthExport,
@@ -576,4 +577,229 @@ test("esforço do dia informa a base usada", () => {
     "zonas",
   );
   assert.equal(estimateDayStrain({}).basis, "nenhuma");
+});
+
+/* ----------------------- Saúde da sincronização ---------------------- */
+
+import { relativeFromNow } from "../.test-build/date.js";
+import { normalizeDb } from "../.test-build/store.js";
+
+test("tempo relativo: cobre de segundos a meses", () => {
+  const now = Date.parse("2026-12-01T12:00:00Z");
+  const at = (iso) => relativeFromNow(iso, now);
+
+  assert.equal(at("2026-12-01T11:59:30Z"), "agora");
+  assert.equal(at("2026-12-01T11:45:00Z"), "há 15 min");
+  assert.equal(at("2026-12-01T09:00:00Z"), "há 3 h");
+  assert.equal(at("2026-11-30T12:00:00Z"), "há 1 dia");
+  assert.equal(at("2026-11-27T12:00:00Z"), "há 4 dias");
+  assert.equal(at(null), "nunca");
+  assert.equal(at("data inválida"), "nunca");
+});
+
+test("banco novo já tem registro de sincronização zerado", () => {
+  const db = emptyDatabase();
+  assert.deepEqual(db.sync, {
+    healthMetrics: null,
+    healthWorkouts: null,
+    ingest: null,
+    healthCount: 0,
+    ingestCount: 0,
+  });
+});
+
+test("envio do Apple Health grava o resumo do último payload", () => {
+  const db = emptyDatabase();
+  const payload = {
+    data: {
+      metrics: [
+        { name: "step_count", units: "count", data: [{ qty: 5000, date: "2026-12-01 12:00:00 -0300" }] },
+        { name: "flights_climbed", units: "count", data: [{ qty: 3, date: "2026-12-01 12:00:00 -0300" }] },
+      ],
+    },
+  };
+
+  const applied = applyHealthExport(db, payload, { timezone: TZ });
+
+  // O registro de sync é gravado pela rota; aqui validamos que o parser
+  // entrega o que a rota precisa para montar esse resumo.
+  assert.equal(applied.days.length, 1);
+  assert.deepEqual(applied.metricsSeen, ["step_count"]);
+  assert.deepEqual(applied.metricsIgnored, ["flights_climbed"]);
+  assert.equal(applied.days[0].steps, 5000);
+});
+
+test("banco antigo, sem os campos novos, é remendado ao ler", () => {
+  // Formato de antes do Apple Health: sem `sync`, sem `tokens`.
+  const antigo = {
+    version: 1,
+    days: { "2026-11-01": { date: "2026-11-01", steps: 1000 } },
+    activities: [],
+    journal: {},
+    plan: { steps: 5000 },
+    settings: { displayName: "Antigo" },
+    seeded: true,
+  };
+
+  const db = normalizeDb(antigo);
+
+  assert.deepEqual(db.sync, {
+    healthMetrics: null,
+    healthWorkouts: null,
+    ingest: null,
+    healthCount: 0,
+    ingestCount: 0,
+  });
+  assert.deepEqual(db.tokens, []);
+  assert.equal(db.plan.steps, 5000, "preserva o que já existia");
+  assert.equal(db.plan.sleepHours, 8, "preenche o que faltava");
+  assert.equal(db.settings.timezone, "America/Fortaleza");
+  assert.equal(db.days["2026-11-01"].steps, 1000);
+});
+
+test("banco corrompido não derruba o app", () => {
+  for (const entrada of [null, undefined, "texto", 42, []]) {
+    const db = normalizeDb(entrada);
+    assert.deepEqual(db.days, {});
+    assert.deepEqual(db.activities, []);
+  }
+});
+
+test("sync parcial é completado sem perder contadores", () => {
+  const db = normalizeDb({ sync: { healthCount: 7, healthMetrics: { at: "2026-12-01T10:00:00Z" } } });
+  assert.equal(db.sync.healthCount, 7);
+  assert.equal(db.sync.ingestCount, 0);
+  assert.equal(db.sync.healthMetrics.at, "2026-12-01T10:00:00Z");
+  assert.equal(db.sync.healthWorkouts, null);
+});
+
+test("banco com sync no formato antigo continua legível", () => {
+  // Antes de separar métricas e treinos o campo era um único `health`.
+  const db = normalizeDb({ sync: { health: { at: "2026-12-01T10:00:00Z" }, healthCount: 3 } });
+  assert.equal(db.sync.healthCount, 3);
+  assert.deepEqual(db.sync.healthMetrics, null, "campo antigo é descartado sem quebrar");
+});
+
+test("cabeçalho com acento é recuperado do latin-1", () => {
+  // "Pulso — métricas" em UTF-8, lido como latin-1 (como o Node entrega headers).
+  const corrompido = Buffer.from("Pulso — métricas", "utf8").toString("latin1");
+  assert.equal(decodeHeaderText(corrompido), "Pulso — métricas");
+
+  // ASCII puro passa intacto.
+  assert.equal(decodeHeaderText("Pulso - metricas"), "Pulso - metricas");
+  // Latin-1 legítimo (que não é UTF-8 válido) é preservado como veio.
+  assert.equal(decodeHeaderText("Café"), "Café");
+  assert.equal(decodeHeaderText(null), null);
+  assert.equal(decodeHeaderText(""), null);
+});
+
+/* -------------------- Regra única de saúde do sync ------------------- */
+
+import { syncHealthOf, toneForRecord, worstTone } from "../.test-build/sync.js";
+
+const HORA = 3_600_000;
+const agora = Date.parse("2026-12-01T12:00:00Z");
+const iso = (msAtras) => new Date(agora - msAtras).toISOString();
+
+test("sync: frescor por tempo", () => {
+  assert.equal(toneForRecord(null, agora), "idle");
+  assert.equal(toneForRecord({ at: iso(1 * HORA) }, agora), "ok");
+  assert.equal(toneForRecord({ at: iso(20 * HORA) }, agora), "warn");
+  assert.equal(toneForRecord({ at: iso(50 * HORA) }, agora), "alert");
+});
+
+test("sync: pior estado vence", () => {
+  assert.equal(worstTone(["ok", "ok"]), "ok");
+  assert.equal(worstTone(["ok", "warn"]), "warn");
+  assert.equal(worstTone(["ok", "alert"]), "alert");
+  // Fonte nunca usada é o menos severo: não deve derrubar quem funciona.
+  assert.equal(worstTone(["idle", "ok"]), "ok");
+  assert.equal(worstTone(["idle", "idle"]), "idle");
+  assert.equal(worstTone([]), "idle");
+});
+
+test("sync: automação parada não é escondida pela que funciona", () => {
+  // O bug que a regra única corrige: métricas paradas há 3 dias,
+  // treinos enviando agora. Antes a home mostrava tudo verde.
+  const sync = {
+    healthMetrics: { at: iso(72 * HORA), automation: "métricas", days: 1, activities: 0, metricsSeen: [], metricsIgnored: [], dates: [], warnings: [] },
+    healthWorkouts: { at: iso(0.1 * HORA), automation: "treinos", days: 0, activities: 2, metricsSeen: [], metricsIgnored: [], dates: [], warnings: [] },
+    ingest: null,
+    healthCount: 2,
+    ingestCount: 0,
+  };
+
+  const health = syncHealthOf(sync, agora);
+  assert.equal(health.tone, "alert");
+  assert.equal(health.headline, "Sincronização parada");
+  assert.equal(health.worstLabel, "Métricas");
+  assert.ok(health.detail.includes("Métricas"), "aponta qual automação está parada");
+});
+
+test("sync: tudo em dia quando todas as fontes enviam", () => {
+  const sync = {
+    healthMetrics: { at: iso(1 * HORA), automation: "m", days: 1, activities: 0, metricsSeen: [], metricsIgnored: [], dates: [], warnings: [] },
+    healthWorkouts: { at: iso(2 * HORA), automation: "t", days: 0, activities: 1, metricsSeen: [], metricsIgnored: [], dates: [], warnings: [] },
+    ingest: null,
+    healthCount: 5,
+    ingestCount: 0,
+  };
+
+  const health = syncHealthOf(sync, agora);
+  assert.equal(health.tone, "ok");
+  assert.equal(health.headline, "Sincronizando");
+  assert.equal(health.worstLabel, null);
+});
+
+test("sync: nada configurado ainda é 'idle', não erro", () => {
+  const health = syncHealthOf(
+    { healthMetrics: null, healthWorkouts: null, ingest: null, healthCount: 0, ingestCount: 0 },
+    agora,
+  );
+  assert.equal(health.tone, "idle");
+  assert.equal(health.headline, "Aguardando o primeiro envio");
+  assert.equal(health.latestAt, null);
+});
+
+test("sync: fonte nunca usada não conta contra as que funcionam", () => {
+  // Métricas em dia, treinos nunca configurados: não é alerta.
+  const health = syncHealthOf(
+    {
+      healthMetrics: { at: iso(1 * HORA), automation: "m", days: 1, activities: 0, metricsSeen: [], metricsIgnored: [], dates: [], warnings: [] },
+      healthWorkouts: null,
+      ingest: null,
+      healthCount: 1,
+      ingestCount: 0,
+    },
+    agora,
+  );
+  assert.equal(health.tone, "ok");
+});
+
+test("sync: concordância em português", () => {
+  const rec = (at) => ({ at, automation: "x", days: 1, activities: 0, metricsSeen: [], metricsIgnored: [], dates: [], warnings: [] });
+
+  const metricasParadas = syncHealthOf(
+    {
+      healthMetrics: rec(iso(72 * HORA)),
+      healthWorkouts: rec(iso(1 * HORA)),
+      ingest: null,
+      healthCount: 2,
+      ingestCount: 0,
+    },
+    agora,
+  );
+  assert.equal(metricasParadas.worstPhrase, "Métricas paradas");
+
+  const treinosParados = syncHealthOf(
+    {
+      healthMetrics: rec(iso(1 * HORA)),
+      healthWorkouts: rec(iso(72 * HORA)),
+      ingest: null,
+      healthCount: 2,
+      ingestCount: 0,
+    },
+    agora,
+  );
+  assert.equal(treinosParados.worstPhrase, "Treinos parados");
 });

@@ -124,6 +124,37 @@ export type Settings = {
   timezone: string;
 };
 
+/**
+ * Registro do último envio recebido.
+ *
+ * Existe para responder "a sincronização está funcionando?" sem precisar
+ * abrir o painel do iPhone. Se o app parar de enviar, isso fica visível.
+ */
+export type SyncRecord = {
+  at: string; // ISO
+  automation: string | null; // cabeçalho automation-name, quando houver
+  days: number;
+  activities: number;
+  metricsSeen: string[];
+  metricsIgnored: string[];
+  dates: string[];
+  warnings: string[];
+};
+
+export type SyncStatus = {
+  /**
+   * O Health Auto Export exporta UM tipo de dado por automação, então
+   * métricas e treinos chegam em requisições separadas. Guardamos cada um
+   * para você conseguir ver se as duas automações estão vivas.
+   */
+  healthMetrics: SyncRecord | null;
+  healthWorkouts: SyncRecord | null;
+  ingest: SyncRecord | null;
+  /** Total de envios aceitos desde o início. */
+  healthCount: number;
+  ingestCount: number;
+};
+
 export type Database = {
   version: 1;
   days: Record<string, DayRecord>;
@@ -132,5 +163,6 @@ export type Database = {
   plan: Plan;
   settings: Settings;
   tokens: IngestToken[];
+  sync: SyncStatus;
   seeded: boolean;
 };

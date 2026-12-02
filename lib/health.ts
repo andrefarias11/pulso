@@ -69,6 +69,23 @@ export function parseHealthDate(value: unknown): number | null {
   return Number.isNaN(ms) ? null : ms;
 }
 
+/**
+ * Recupera acentos de um cabeçalho HTTP.
+ *
+ * Headers são latin-1 por especificação, mas o Health Auto Export manda o
+ * nome da automação em UTF-8. Lido como latin-1, "Pulso — métricas" vira
+ * "Pulso â€" mÃ©tricas". Reinterpretamos os bytes quando o resultado é válido.
+ */
+export function decodeHeaderText(value: string | null): string | null {
+  if (!value) return null;
+  // Só tenta quando há bytes típicos de UTF-8 mal interpretado.
+  if (!/[\u0080-\u00ff]/.test(value)) return value;
+
+  const decoded = Buffer.from(value, "latin1").toString("utf8");
+  // Se a conversão gerou caractere de substituição, o original era latin-1 de verdade.
+  return decoded.includes("\uFFFD") ? value : decoded;
+}
+
 /** Dia local (`YYYY-MM-DD`) de um instante, no fuso do usuário. */
 export function localDateKey(ms: number, timeZone: string): string {
   return new Intl.DateTimeFormat("en-CA", {

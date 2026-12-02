@@ -208,6 +208,7 @@ export function generateDemoData(options?: {
     plan: { ...DEFAULT_PLAN },
     settings: { ...DEFAULT_SETTINGS, timezone },
     tokens: [],
+    sync: { healthMetrics: null, healthWorkouts: null, ingest: null, healthCount: 0, ingestCount: 0 },
     seeded: true,
   };
 

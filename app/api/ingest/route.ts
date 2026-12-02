@@ -66,6 +66,19 @@ export async function POST(request: Request) {
       label = match.label;
       match.lastUsedAt = new Date().toISOString();
       result = applyIngest(db, payload, { source: `token:${match.label}` });
+
+      db.sync.ingest = {
+        at: new Date().toISOString(),
+        automation: label,
+        days: 1,
+        activities: result.activitiesAdded,
+        metricsSeen: result.updated,
+        metricsIgnored: [],
+        dates: [result.date],
+        warnings: [],
+      };
+      db.sync.ingestCount += 1;
+
       return db;
     });
   } catch (error) {

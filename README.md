@@ -11,13 +11,14 @@ Interface em português, tema escuro, anéis no topo (sono, recuperação, esfor
 </p>
 <p align="center">
   <img src="docs/treinos.jpg" width="220" alt="Treinos">
-  <img src="docs/conexoes.jpg" width="220" alt="Conexões">
+  <img src="docs/conexoes-full.jpg" width="220" alt="Conexões e estado da sincronização">
+  <img src="docs/home-alerta.jpg" width="220" alt="Aviso de sincronização parada">
 </p>
 
 ```
 npm install
 npm run dev      # http://localhost:3000
-npm test         # 44 testes das fórmulas, parsers e Apple Health
+npm test         # 59 testes das fórmulas, parsers, Apple Health e sync
 npm run build    # build de produção
 ```
 
@@ -110,6 +111,21 @@ Em cada automação, use **Manual Upload** com um intervalo de datas (por exempl
 | `heartRateData` do treino | Minutos por zona de FC → esforço exato |
 
 Métricas não reconhecidas são listadas na resposta da API (`metricsIgnored`), não quebram nada.
+
+### 2.7 Saber se está funcionando
+
+A sincronização roda em segundo plano e é invisível — se ela quebrar, você só
+nota quando o painel mostra números velhos. Por isso o Pulso acompanha cada
+automação separadamente:
+
+- **Conexões** mostra o estado de *Métricas*, *Treinos* e *Manual*, cada um com
+  quando foi o último envio e o que chegou.
+- **Hoje** mostra um aviso no topo e o ponto do cabeçalho muda de cor quando
+  algum envio atrasa.
+
+As regras: até 8h desde o último envio = em dia; até 36h = atrasado; acima
+disso = parado. O estado exibido é sempre o **pior** entre as automações — uma
+automação parada não fica escondida porque a outra está funcionando.
 
 ### Limites honestos do iOS
 
@@ -319,10 +335,11 @@ lib/
   store.ts              Redis → arquivo → memória
   ingest.ts             normalização de payloads
   health.ts             parser do Apple Health (Health Auto Export)
+  sync.ts               regra de saúde da sincronização (compartilhada)
   csv.ts                parser e reconhecimento de colunas
   seed.ts               dados de demonstração determinísticos
   date.ts               datas por fuso, sem armadilha de UTC
-tests/                  44 testes (node:test, sem dependências)
+tests/                  59 testes (node:test, sem dependências)
 public/sw.js            service worker (offline de leitura)
 scripts/generate-icons.mjs  gera os ícones do PWA sem bibliotecas
 ```
@@ -334,7 +351,7 @@ scripts/generate-icons.mjs  gera os ícones do PWA sem bibliotecas
 | `npm run dev` | Servidor de desenvolvimento |
 | `npm run build` | Build de produção |
 | `npm start` | Roda o build |
-| `npm test` | Testes das fórmulas, ingestão, CSV e Apple Health |
+| `npm test` | Testes das fórmulas, ingestão, CSV, Apple Health e sync |
 | `npm run lint` | Checagem de tipos |
 | `npm run icons` | Regenera os ícones em `public/icons` |
 

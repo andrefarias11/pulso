@@ -5,6 +5,7 @@ import {
   formatClock,
   formatDuration,
   recommendedBedtime,
+  relativeFromNow,
   relativeLabel,
   weekdayLong,
   weekdayShort,
@@ -12,6 +13,7 @@ import {
 import { MAX_STRAIN, recoveryBand, strainBand, sumZones } from "@/lib/metrics";
 import { MiniRing, Meter, Ring } from "@/components/ring";
 import { Card, EmptyState, PageHeader, Pill, Row, SectionTitle } from "@/components/ui";
+import { syncHealthOf } from "@/lib/sync";
 import { Sparkline } from "@/components/charts";
 import { SeedButton } from "@/components/forms";
 import { ActivityIcon } from "@/components/activity-icon";
@@ -83,6 +85,14 @@ export default async function DashboardPage() {
   const wakeTarget = sleep?.wakeTime ? formatClock(sleep.wakeTime, tz) : "07:00";
   const tone = TONE[data.insight.tone];
 
+  // O ponto do cabeçalho e o aviso usam a MESMA regra da tela de Conexões:
+  // o pior estado entre as automações. Olhar só o envio mais recente escondia
+  // uma automação parada quando a outra estava funcionando.
+  const sync = syncHealthOf(db.sync);
+  const lastSyncAt = sync.latestAt;
+  const syncColor = sync.color;
+  const showSyncWarning = sync.tone === "alert" || sync.tone === "warn";
+
   return (
     <>
       <PageHeader
@@ -94,12 +104,49 @@ export default async function DashboardPage() {
             aria-label="Conexões e sincronização"
             className="press flex h-9 w-9 items-center justify-center rounded-full border border-[var(--color-line)] bg-[var(--color-surface-2)]"
           >
-            <span className="h-2 w-2 rounded-full bg-[var(--color-recovery)] shadow-[0_0_10px_rgba(52,211,153,0.9)]" />
+            <span
+              className="h-2 w-2 rounded-full"
+              style={{ background: syncColor, boxShadow: `0 0 10px ${syncColor}` }}
+            />
           </Link>
         }
       />
 
       <div className="space-y-4 px-4">
+        {showSyncWarning ? (
+          <Link
+            href="/conexoes"
+            className="press flex items-center gap-2.5 rounded-xl border px-3 py-2.5"
+            style={{
+              borderColor: `${syncColor}40`,
+              background: `${syncColor}10`,
+            }}
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden className="shrink-0">
+              <path
+                d="M12 8v5m0 3.5v.5M10.3 3.9 2.6 17a1.6 1.6 0 0 0 1.4 2.4h16a1.6 1.6 0 0 0 1.4-2.4L13.7 3.9a1.9 1.9 0 0 0-3.4 0Z"
+                stroke={syncColor}
+                strokeWidth="1.7"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+            <div className="min-w-0 flex-1">
+              <p className="text-[11.5px] font-semibold" style={{ color: syncColor }}>
+                {sync.headline}
+              </p>
+              <p className="text-[10.5px] text-[var(--color-muted)]">
+                {sync.worstPhrase
+                  ? `${sync.worstPhrase} · toque para verificar`
+                  : "Nenhum envio automático ainda · toque para configurar"}
+              </p>
+            </div>
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden className="shrink-0">
+              <path d="M9 6l6 6-6 6" stroke={syncColor} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </Link>
+        ) : null}
+
         {/* Anéis superiores */}
         <Card className="rise">
           <div className="flex items-start justify-between">

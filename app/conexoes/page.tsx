@@ -2,6 +2,7 @@ import { PageHeader, Card, SectionTitle, Row, Pill, Divider } from "@/components
 import { readDb, storageDescription, storageMode } from "@/lib/store";
 import { CopyButton } from "@/components/copy-button";
 import { CsvSection, DataControls, TokenSection } from "@/components/connections";
+import { SyncStatusCard } from "@/components/sync-status";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Conexões" };
@@ -22,7 +23,7 @@ export default async function ConexoesPage() {
       <PageHeader title="Conexões" subtitle="De onde vêm os seus dados" back="/" />
 
       <div className="space-y-4 px-4">
-        {/* Status */}
+        {/* Fonte + saúde da sincronização */}
         <Card>
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
@@ -39,18 +40,16 @@ export default async function ConexoesPage() {
             </Pill>
           </div>
 
-          <div className="mt-3 rounded-xl bg-[var(--color-surface-2)] px-3 py-2 text-[11px] leading-relaxed text-[var(--color-muted)]">
-            Armazenamento: <span className="text-[var(--color-fg)]">{storageDescription()}</span>
-          </div>
-
           {mode === "memory" && (
-            <p className="mt-2 text-[10.5px] leading-relaxed text-[var(--color-warn)]">
+            <p className="mt-3 rounded-xl bg-[rgba(251,191,36,0.08)] px-3 py-2 text-[10.5px] leading-relaxed text-[var(--color-warn)]">
               Na Vercel o disco é somente leitura. Conecte um Upstash Redis em Storage → Marketplace e defina{" "}
               <code className="text-[var(--color-fg)]">KV_REST_API_URL</code> e{" "}
               <code className="text-[var(--color-fg)]">KV_REST_API_TOKEN</code> para os dados persistirem.
             </p>
           )}
         </Card>
+
+        <SyncStatusCard sync={db.sync} storage={storageDescription()} />
 
         {/* Caminho automático: Apple Health */}
         <Card className="border-[rgba(52,211,153,0.28)]">

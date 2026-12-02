@@ -12,7 +12,7 @@ Interface em português, tema escuro, anéis no topo (sono, recuperação, esfor
 <p align="center">
   <img src="docs/treinos.jpg" width="220" alt="Treinos">
   <img src="docs/conexoes-full.jpg" width="220" alt="Conexões e estado da sincronização">
-  <img src="docs/importar.jpg" width="220" alt="Importar export.xml">
+  <img src="docs/atalho.jpg" width="220" alt="Automação gratuita com Atalhos">
 </p>
 
 ```
@@ -46,17 +46,20 @@ O navegador no iOS não acessa Bluetooth de wearables nem o banco do Mi Fitness.
 
 ### Os caminhos, em ordem de preferência
 
-| Caminho | Automação | Traz | Quando usar |
+| Caminho | Automação | Traz | Custo |
 | --- | --- | --- | --- |
-| **`export.xml`** → `/importar` | Uma vez | Anos de histórico | Começar agora |
-| **Health Auto Export** → `POST /api/health` | Total, a cada 1h | Dia a dia, **com HRV** | Manter atualizado |
-| **Atalho do iOS** → `POST /api/ingest` | Semi (1 toque) | Zonas de FC | O que falta nas outras |
-| **CSV** | Manual | Planilhas próprias | Casos específicos |
+| **`export.xml`** → `/importar` | Uma vez | Anos de histórico | Grátis |
+| **Atalhos nativo** → `POST /api/ingest` | Diária | Dia a dia, **com HRV** | Grátis |
+| **Health Auto Export** → `POST /api/health` | A cada hora | Dia a dia, **com HRV** | US$ 6,99/ano |
+| **CSV** | Manual | Planilhas próprias | Grátis |
+
+Você **não** precisa exportar toda vida. O `export.xml` é só o ponto de partida:
+traz o histórico de uma vez e nunca mais é necessário.
 
 **Comece pelo `export.xml`** (seção 3): é imediato e traz o histórico inteiro.
-Depois configure o Health Auto Export (seção 2) para o dia a dia — ele é o único
-que fornece **HRV, FC de repouso, SpO₂ e temperatura**, que o export nativo não
-tem.
+Depois escolha **um** caminho para o dia a dia — o atalho gratuito (seção 4) ou
+o Health Auto Export (seção 2). Os dois trazem HRV e FC de repouso, que o
+`export.xml` não tem.
 
 ---
 
@@ -208,25 +211,80 @@ o Health Auto Export mantém o dia a dia atualizado.
 
 ---
 
-## 4. Atalho do iOS (para o que o Health não tem)
+## 4. Automação gratuita com Atalhos (sem app de terceiros)
 
-Zonas de FC por dia e minutos em cada faixa não existem como métrica do Health. Para isso, um Atalho envia direto ao Pulso.
+O app **Atalhos** do iOS tem a ação nativa **Localizar Amostras de Saúde**, que
+lê o Apple Health direto. Com ela você monta uma automação diária sem pagar nada
+e sem depender de nenhum app externo.
 
-1. Abra o app, vá em **Conexões** e gere um **token** (copie na hora).
-2. **Atalhos → +** → adicione **Pedir entrada** (tipo Número) para cada valor.
-3. Adicione **Obter conteúdo de URL**:
-   - URL: `https://SEU-APP.vercel.app/api/ingest`
-   - Método: **POST**
-   - Cabeçalho: `Authorization` = `Bearer SEU_TOKEN`
-   - Corpo: **JSON**
+### Antes de começar
+
+Em **Saúde → seu perfil → Apps e Serviços → Atalhos**, ligue
+*Acesso a Dados de Saúde*. Sem isso o atalho não encontra nenhuma amostra.
+
+### O atalho
+
+Para cada métrica, o padrão é sempre o mesmo:
+`Localizar Amostras de Saúde` → `Calcular Estatísticas` → `Definir Variável`.
+
+| Métrica | Tipo no Atalhos | Período | Estatística | Variável |
+| --- | --- | --- | --- | --- |
+| Passos | Contagem de Passos | Hoje | Soma | `passos` |
+| FC de repouso | Frequência Cardíaca de Repouso | Últimas 24h | Média | `fcRepouso` |
+| HRV | Variabilidade da Frequência Cardíaca | Últimas 24h | Média | `hrv` |
+| Energia ativa | Energia Ativa | Hoje | Soma | `energia` |
+| Sono | Análise de Sono | Desde ontem 18:00 | Soma da *Duração* | `sono` |
+
+O sono é o mais chato: filtre as amostras cujo valor seja **Dormindo** antes de
+somar a duração. Se preferir, pule — o resto do painel funciona sem ele.
+
+### O envio
+
+Ação **Obter Conteúdo de URL**:
+
+- Método: `POST`
+- URL: `https://SEU-APP.vercel.app/api/ingest`
+- Cabeçalho: `Authorization` = `Bearer SEU_TOKEN` (gere em Conexões)
+- Corpo: **JSON**
 
 ```json
 {
-  "z1": 12, "z2": 25, "z3": 18, "z4": 6, "z5": 0
+  "steps": "passos",
+  "hrv": "hrv",
+  "resting_hr": "fcRepouso",
+  "active_calories": "energia",
+  "sleep_minutes": "sono"
 }
 ```
 
-4. Em **Automação → Hora do dia** (07:30), rode o atalho.
+Troque cada `"nome"` pela variável correspondente. Pule as linhas do que não
+coletou — campos ausentes são preservados.
+
+### Rodar sozinho
+
+**Atalhos → Automação → + → Hora do Dia** (07:30, diariamente) → *Executar
+Atalho* → escolha o seu. **Desligue "Perguntar Antes de Executar"** — é isso que
+faz rodar sem você tocar em nada.
+
+### Quanto custa cada caminho
+
+| Caminho | Custo | Montagem | Automação |
+| --- | --- | --- | --- |
+| **Atalhos nativo** | Grátis | ~10 ações | Sim |
+| **Health Auto Export · Basic** | US$ 2,99 único | Menos | Via Atalhos |
+| **Health Auto Export · Premium** | US$ 6,99/ano ou US$ 24,99 vitalício | Nenhuma | Nativa, a cada hora |
+
+O Health Auto Export tem 7 dias gratuitos; depois, exportar exige um dos planos.
+O Premium é o único que envia **sem** montar atalho.
+
+### Limites honestos
+
+- O iPhone precisa estar **desbloqueado** quando o atalho rodar.
+- Automações de horário **não têm hora garantida** — o iOS pode atrasar.
+- Confira em **Conexões**: o card de sincronização mostra o último envio de cada
+  fonte e avisa quando algo para.
+
+---
 
 ## 5. A API
 

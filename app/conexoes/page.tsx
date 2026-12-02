@@ -190,76 +190,20 @@ export default async function ConexoesPage() {
           </Card>
         </div>
 
-        {/* Atalho */}
+        {/* Automação gratuita */}
         <div>
-          <SectionTitle>3 · Atalho do iOS (manual)</SectionTitle>
-          <Card>
-            <ol className="space-y-3">
-              <Step n={1} title="Gere um token acima" />
-              <Step n={2} title="Atalhos → novo atalho">
-                Adicione <strong className="text-[var(--color-fg)]">Pedir entrada</strong> para cada número do dia (sono,
-                HRV, FC de repouso, passos).
-              </Step>
-              <Step n={3} title="Obter conteúdo de URL">
-                Método <code className="text-[var(--color-fg)]">POST</code> para{" "}
-                <code className="break-all text-[var(--color-fg)]">https://SEU-APP.vercel.app/api/ingest</code>
-              </Step>
-              <Step n={4} title="Cabeçalho e corpo">
-                Cabeçalho <code className="text-[var(--color-fg)]">Authorization: Bearer SEU_TOKEN</code>; corpo em JSON,
-                montado com as variáveis das perguntas.
-              </Step>
-              <Step n={5} title="Automação diária">
-                Automação → Hora do dia (07:30) → rodar o atalho, com “Perguntar antes de executar” desligado.
-              </Step>
-            </ol>
-
-            <div className="mt-4">
-              <div className="mb-1.5 flex items-center justify-between">
-                <p className="text-[10.5px] font-semibold uppercase tracking-[0.09em] text-[var(--color-muted)]">
-                  Corpo do envio
-                </p>
-                <CopyButton
-                  value={`{
-  "steps": 8200,
-  "sleep_minutes": 445,
-  "deep_sleep_minutes": 88,
-  "rem_sleep_minutes": 96,
-  "hrv": 62,
-  "resting_hr": 54,
-  "z1": 12, "z2": 25, "z3": 18, "z4": 6, "z5": 0
-}`}
-                />
-              </div>
-              <pre className="overflow-x-auto rounded-xl bg-black/50 p-3 text-[10px] leading-relaxed text-[var(--color-muted)]">
-{`{
-  "steps": 8200,
-  "sleep_minutes": 445,
-  "deep_sleep_minutes": 88,
-  "rem_sleep_minutes": 96,
-  "hrv": 62,
-  "resting_hr": 54,
-  "z1": 12, "z2": 25, "z3": 18, "z4": 6, "z5": 0
-}`}
-              </pre>
-              <p className="mt-2 text-[10px] leading-relaxed text-[var(--color-dim)]">
-                Envie só o que você tiver: campos ausentes são preservados. A data é preenchida com “hoje” no seu fuso.
-              </p>
-            </div>
-          </Card>
-        </div>
-
-        {/* Importar export.xml */}
-        <div>
-          <SectionTitle>1.5 · Importar export.xml (histórico completo)</SectionTitle>
+          <SectionTitle>3 · Automação gratuita (Atalhos)</SectionTitle>
           <Card className="space-y-3 border-[rgba(52,211,153,0.22)]">
             <p className="text-[11px] leading-relaxed text-[var(--color-muted)]">
-              O arquivo que o próprio iPhone gera em Saúde → Exportar Todos os Dados. Traz{" "}
-              <strong className="text-[var(--color-fg)]">anos de histórico</strong> de uma vez: passos, energia, FC,
-              sono e treinos. É o jeito mais rápido de começar.
+              O app <strong className="text-[var(--color-fg)]">Atalhos</strong> do iOS lê o Apple Health direto, sem app
+              de terceiros e sem custo. Você monta uma vez e ele roda sozinho todo dia — sem digitar número nenhum.
             </p>
-            <Link href="/importar" className="btn btn-primary w-full text-[13px]">
-              Importar export.xml
+            <Link href="/atalho" className="btn btn-primary w-full text-[13px]">
+              Ver o passo a passo
             </Link>
+            <p className="text-[10px] leading-relaxed text-[var(--color-dim)]">
+              Alternativa paga: Health Auto Export Premium envia sozinho, sem montar atalho (seção 2).
+            </p>
           </Card>
         </div>
 

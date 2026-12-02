@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { readDb } from "@/lib/store";
 import { Card, PageHeader, Pill, SectionTitle } from "@/components/ui";
 import { AppleXmlImport } from "@/components/apple-import";
@@ -19,6 +20,17 @@ export default async function ImportarPage() {
       />
 
       <div className="space-y-4 px-4">
+        <Card className="border-[rgba(52,211,153,0.28)]">
+          <SectionTitle>Isto é uma vez só</SectionTitle>
+          <p className="text-[11.5px] leading-relaxed text-[var(--color-muted)]">
+            A importação serve para trazer o <strong className="text-[var(--color-fg)]">histórico que já existe</strong>.
+            Depois disso você não precisa exportar de novo: a automação diária mantém o Pulso atualizado sozinha.
+          </p>
+          <Link href="/atalho" className="btn btn-primary mt-3 w-full text-[13px]">
+            Configurar a automação diária
+          </Link>
+        </Card>
+
         <Card>
           <SectionTitle>Como pegar o arquivo</SectionTitle>
           <ol className="space-y-2.5">

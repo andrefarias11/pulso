@@ -188,7 +188,9 @@ export default async function DashboardPage() {
               <p className="eyebrow">Recuperação</p>
               <p className="mt-1 text-[12.5px] leading-relaxed text-[var(--color-fg)]">{band.advice}</p>
               <div className="mt-2 flex flex-wrap gap-1.5">
-                <Pill color="#34D399">HRV {record?.recovery?.hrv || "—"} ms</Pill>
+                {record?.recovery?.hrv ? (
+                  <Pill color="#34D399">HRV {record.recovery.hrv} ms</Pill>
+                ) : null}
                 <Pill color="#F87171">FC {record?.recovery?.restingHr || "—"}</Pill>
                 {record?.recovery?.spo2 ? <Pill color="#4A9EFF">SpO₂ {record.recovery.spo2}%</Pill> : null}
               </div>
@@ -229,7 +231,11 @@ export default async function DashboardPage() {
                 {sleep ? formatDuration(sleep.totalMinutes) : "—"}
               </p>
               <p className="mt-1 text-[10px] text-[var(--color-dim)]">
-                {sleep ? `${sleep.efficiency}% de eficiência` : "sem registro"}
+                {!sleep
+                  ? "sem registro"
+                  : sleep.efficiency > 0
+                    ? `${sleep.efficiency}% de eficiência`
+                    : "duração apenas"}
               </p>
               <div className="mt-2.5">
                 <Meter value={sleepPct} color="#4A9EFF" />
@@ -243,14 +249,20 @@ export default async function DashboardPage() {
           <Link href="/recuperacao" className="press">
             <Card className="h-full p-3.5">
               <div className="flex items-center justify-between">
-                <p className="eyebrow text-[9.5px]">HRV base</p>
+                <p className="eyebrow text-[9.5px]">Tendência</p>
                 <Chevron />
               </div>
               <p className="numeral mt-1.5 text-[22px] leading-none">
-                {Math.round(data.baseline.hrv)}
-                <span className="ml-1 text-[10px] font-medium text-[var(--color-muted)]">ms</span>
+                {data.baseline.hrv > 0 ? Math.round(data.baseline.hrv) : "—"}
+                {data.baseline.hrv > 0 ? (
+                  <span className="ml-1 text-[10px] font-medium text-[var(--color-muted)]">ms</span>
+                ) : null}
               </p>
-              <p className="mt-1 text-[10px] text-[var(--color-dim)]">{data.baseline.days} dias de referência</p>
+              <p className="mt-1 text-[10px] text-[var(--color-dim)]">
+                {data.baseline.hrv > 0
+                  ? `${data.baseline.days} dias de referência`
+                  : "HRV não disponível nesta fonte"}
+              </p>
               <div className="mt-1.5">
                 <Sparkline values={trend} color={band.color} height={32} />
               </div>

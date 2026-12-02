@@ -850,3 +850,194 @@ test("storage: só URL sem token não é Redis", async () => {
     Object.assign(process.env, antes);
   }
 });
+
+/* --------------------- Export nativo do Apple Health ------------------ */
+
+import {
+  AppleHealthXmlParser,
+  mergeAppleImport,
+  parseAppleDate,
+} from "../.test-build/apple-health-xml.js";
+
+/** Roda o parser sobre um XML sintético e devolve o resultado. */
+function parseXml(xml, timezone = TZ) {
+  const parser = new AppleHealthXmlParser({ timezone });
+  let carry = parser.feed(xml);
+  if (carry.trim()) parser.feed(carry + "\n");
+  return parser.finish();
+}
+
+const CABECALHO = `<?xml version="1.0" encoding="UTF-8"?>
+<HealthData locale="pt_BR">
+ <ExportDate value="2026-12-01 21:00:00 -0300"/>
+ <Me HKCharacteristicTypeIdentifierDateOfBirth="1994-03-15" HKCharacteristicTypeIdentifierBiologicalSex="HKBiologicalSexMale"/>
+`;
+
+test("xml: lê data no formato do HealthKit", () => {
+  assert.equal(parseAppleDate("2026-12-01 07:30:00 -0300"), Date.parse("2026-12-01T10:30:00Z"));
+  assert.equal(parseAppleDate("2026-12-01 07:30:00 +0000"), Date.parse("2026-12-01T07:30:00Z"));
+  assert.equal(parseAppleDate("nada"), null);
+});
+
+test("xml: passos, energia e FC viram um dia", () => {
+  const xml = `${CABECALHO}
+ <Record type="HKQuantityTypeIdentifierStepCount" sourceName="iPhone" unit="count" startDate="2026-12-01 09:00:00 -0300" endDate="2026-12-01 10:00:00 -0300" value="1200"/>
+ <Record type="HKQuantityTypeIdentifierStepCount" sourceName="iPhone" unit="count" startDate="2026-12-01 15:00:00 -0300" endDate="2026-12-01 16:00:00 -0300" value="800"/>
+ <Record type="HKQuantityTypeIdentifierActiveEnergyBurned" sourceName="iPhone" unit="Cal" startDate="2026-12-01 12:00:00 -0300" endDate="2026-12-01 13:00:00 -0300" value="250"/>
+ <Record type="HKQuantityTypeIdentifierBasalEnergyBurned" sourceName="iPhone" unit="Cal" startDate="2026-12-01 12:00:00 -0300" endDate="2026-12-01 13:00:00 -0300" value="1600"/>
+ <Record type="HKQuantityTypeIdentifierHeartRate" sourceName="Mi Fitness" unit="count/min" startDate="2026-12-01 03:00:00 -0300" endDate="2026-12-01 04:00:00 -0300" value="52"/>
+ <Record type="HKQuantityTypeIdentifierHeartRate" sourceName="Mi Fitness" unit="count/min" startDate="2026-12-01 18:00:00 -0300" endDate="2026-12-01 19:00:00 -0300" value="120"/>
+</HealthData>`;
+
+  const r = parseXml(xml);
+  assert.equal(r.days.length, 1);
+
+  const dia = r.days[0];
+  assert.equal(dia.date, "2026-12-01");
+  assert.equal(dia.steps, 2000, "soma dentro da mesma fonte");
+  assert.equal(dia.activeCalories, 250);
+  assert.equal(dia.basalCalories, 1600);
+  assert.equal(dia.restingHr, 52, "repouso = menor leitura");
+  assert.equal(r.profile.birthDate, "1994-03-15");
+});
+
+test("xml: passos de fontes diferentes não somam (evita contagem dupla)", () => {
+  // Confirmamos no export real: 59 dias têm passos do iPhone e do Mi Fitness.
+  const xml = `${CABECALHO}
+ <Record type="HKQuantityTypeIdentifierStepCount" sourceName="iPhone" unit="count" startDate="2026-12-01 09:00:00 -0300" endDate="2026-12-01 10:00:00 -0300" value="3000"/>
+ <Record type="HKQuantityTypeIdentifierStepCount" sourceName="Mi Fitness" unit="count" startDate="2026-12-01 09:00:00 -0300" endDate="2026-12-01 10:00:00 -0300" value="2000"/>
+</HealthData>`;
+
+  const dia = parseXml(xml).days[0];
+  assert.equal(dia.steps, 3000, "usa o maior, não 5000");
+});
+
+test("xml: energia ativa prioriza a medição da Apple", () => {
+  // O Mi Fitness declara energia ~10x maior (0,3-1,0 kcal/passo). Se somássemos
+  // ou pegássemos o máximo, um dia de 1.300 passos viraria esforço máximo.
+  const device = "&lt;&lt;HKDevice: 0x1&gt;, name:iPhone, manufacturer:Apple Inc., model:iPhone, hardware:iPhone15,4&gt;";
+  const xml = `${CABECALHO}
+ <Record type="HKQuantityTypeIdentifierActiveEnergyBurned" sourceName="iPhone" unit="Cal" device="${device}" startDate="2026-12-01 12:00:00 -0300" endDate="2026-12-01 13:00:00 -0300" value="43"/>
+ <Record type="HKQuantityTypeIdentifierActiveEnergyBurned" sourceName="Mi Fitness" unit="Cal" startDate="2026-12-01 12:00:00 -0300" endDate="2026-12-01 13:00:00 -0300" value="1255"/>
+</HealthData>`;
+
+  const dia = parseXml(xml).days[0];
+  assert.equal(dia.activeCalories, 43, "usa a fonte Apple, não o valor inflado");
+});
+
+test("xml: sem fonte Apple, usa a que houver", () => {
+  const xml = `${CABECALHO}
+ <Record type="HKQuantityTypeIdentifierActiveEnergyBurned" sourceName="Mi Fitness" unit="Cal" startDate="2026-12-01 12:00:00 -0300" endDate="2026-12-01 13:00:00 -0300" value="300"/>
+</HealthData>`;
+  assert.equal(parseXml(xml).days[0].activeCalories, 300);
+});
+
+test("xml: sono pertence ao dia em que você acordou", () => {
+  // Noite de 30/11 22:49 → 01/12 06:29 deve contar como 01/12.
+  const xml = `${CABECALHO}
+ <Record type="HKCategoryTypeIdentifierSleepAnalysis" sourceName="Mi Fitness" value="HKCategoryValueSleepAnalysisInBed" startDate="2026-11-30 22:49:00 -0300" endDate="2026-12-01 06:29:00 -0300"/>
+</HealthData>`;
+
+  const r = parseXml(xml);
+  assert.equal(r.days.length, 1);
+  assert.equal(r.days[0].date, "2026-12-01", "não 30/11");
+  assert.equal(r.days[0].sleep.totalMinutes, 460);
+  assert.equal(r.days[0].sleep.stagesMissing, true, "só tempo na cama, sem fases");
+});
+
+test("xml: fases do sono são somadas quando existem", () => {
+  const xml = `${CABECALHO}
+ <Record type="HKCategoryTypeIdentifierSleepAnalysis" sourceName="Watch" value="HKCategoryValueSleepAnalysisAsleepCore" startDate="2026-11-30 23:00:00 -0300" endDate="2026-12-01 01:00:00 -0300"/>
+ <Record type="HKCategoryTypeIdentifierSleepAnalysis" sourceName="Watch" value="HKCategoryValueSleepAnalysisAsleepDeep" startDate="2026-12-01 01:00:00 -0300" endDate="2026-12-01 02:00:00 -0300"/>
+ <Record type="HKCategoryTypeIdentifierSleepAnalysis" sourceName="Watch" value="HKCategoryValueSleepAnalysisAsleepREM" startDate="2026-12-01 02:00:00 -0300" endDate="2026-12-01 03:00:00 -0300"/>
+ <Record type="HKCategoryTypeIdentifierSleepAnalysis" sourceName="Watch" value="HKCategoryValueSleepAnalysisAwake" startDate="2026-12-01 03:00:00 -0300" endDate="2026-12-01 03:15:00 -0300"/>
+</HealthData>`;
+
+  const sono = parseXml(xml).days[0].sleep;
+  assert.equal(sono.totalMinutes, 240, "core + deep + rem");
+  assert.equal(sono.deep, 60);
+  assert.equal(sono.rem, 60);
+  assert.equal(sono.core, 120);
+  assert.equal(sono.awake, 15);
+  assert.equal(sono.stagesMissing, false);
+});
+
+test("xml: treino vira atividade com duração, kcal e distância", () => {
+  const xml = `${CABECALHO}
+ <Workout workoutActivityType="HKWorkoutActivityTypeRunning" duration="31.5" durationUnit="min" sourceName="Mi Fitness" startDate="2026-12-01 06:40:00 -0300" endDate="2026-12-01 07:12:00 -0300">
+  <WorkoutStatistics type="HKQuantityTypeIdentifierActiveEnergyBurned" startDate="2026-12-01 06:40:00 -0300" endDate="2026-12-01 07:12:00 -0300" sum="402" unit="Cal"/>
+  <WorkoutStatistics type="HKQuantityTypeIdentifierDistanceWalkingRunning" startDate="2026-12-01 06:40:00 -0300" endDate="2026-12-01 07:12:00 -0300" sum="4.6" unit="mi"/>
+ </Workout>
+</HealthData>`;
+
+  const r = parseXml(xml);
+  assert.equal(r.workouts.length, 1);
+  const w = r.workouts[0];
+  assert.equal(w.type, "corrida");
+  assert.equal(w.durationMinutes, 32);
+  assert.equal(w.calories, 402);
+  assert.equal(w.distanceKm, 7.4, "milhas convertidas");
+  assert.equal(w.date, "2026-12-01");
+});
+
+test("xml: mesclagem não apaga registro manual", () => {
+  const db = emptyDatabase();
+  db.days["2026-12-01"] = {
+    date: "2026-12-01",
+    sleep: null,
+    recovery: null,
+    strain: null,
+    steps: 0,
+    calories: 0,
+    stress: 55,
+    source: "manual",
+    updatedAt: new Date().toISOString(),
+  };
+
+  const r = parseXml(`${CABECALHO}
+ <Record type="HKQuantityTypeIdentifierStepCount" sourceName="iPhone" unit="count" startDate="2026-12-01 09:00:00 -0300" endDate="2026-12-01 10:00:00 -0300" value="4000"/>
+</HealthData>`);
+
+  const summary = mergeAppleImport(db, r);
+  assert.equal(summary.daysImported, 0);
+  assert.equal(summary.daysUpdated, 1);
+  assert.equal(db.days["2026-12-01"].steps, 4000, "completa o que faltava");
+  assert.equal(db.days["2026-12-01"].stress, 55, "preserva o registro manual");
+});
+
+test("xml: treino repetido não duplica na segunda importação", () => {
+  const xml = `${CABECALHO}
+ <Workout workoutActivityType="HKWorkoutActivityTypeWalking" duration="30" durationUnit="min" sourceName="iPhone" startDate="2026-12-01 08:00:00 -0300" endDate="2026-12-01 08:30:00 -0300"/>
+</HealthData>`;
+
+  const db = emptyDatabase();
+  const a = mergeAppleImport(db, parseXml(xml));
+  const b = mergeAppleImport(db, parseXml(xml));
+
+  assert.equal(a.activitiesAdded, 1);
+  assert.equal(b.activitiesAdded, 0);
+  assert.equal(db.activities.length, 1);
+});
+
+test("xml: parser em blocos dá o mesmo resultado que de uma vez", () => {
+  const xml = `${CABECALHO}
+ <Record type="HKQuantityTypeIdentifierStepCount" sourceName="iPhone" unit="count" startDate="2026-12-01 09:00:00 -0300" endDate="2026-12-01 10:00:00 -0300" value="1234"/>
+ <Record type="HKQuantityTypeIdentifierStepCount" sourceName="iPhone" unit="count" startDate="2026-12-02 09:00:00 -0300" endDate="2026-12-02 10:00:00 -0300" value="5678"/>
+</HealthData>`;
+
+  const inteiro = parseXml(xml);
+
+  // Fatia em pedaços de 40 caracteres, como o stream do navegador faz.
+  const parser = new AppleHealthXmlParser({ timezone: TZ });
+  let carry = "";
+  for (let i = 0; i < xml.length; i += 40) {
+    carry = parser.feed(carry + xml.slice(i, i + 40));
+  }
+  if (carry.trim()) parser.feed(carry + "\n");
+  const fatiado = parser.finish();
+
+  assert.deepEqual(
+    fatiado.days.map((d) => [d.date, d.steps]),
+    inteiro.days.map((d) => [d.date, d.steps]),
+  );
+});

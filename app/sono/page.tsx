@@ -63,7 +63,7 @@ export default async function SonoPage() {
                 {sleep.bedtime && sleep.wakeTime
                   ? `${formatClock(sleep.bedtime, tz)} → ${formatClock(sleep.wakeTime, tz)} · `
                   : ""}
-                {sleep.efficiency}% de eficiência
+                {sleep.efficiency > 0 ? `${sleep.efficiency}% de eficiência` : "sem fases registradas"}
               </p>
               <div className="mt-2 flex flex-wrap gap-1.5">
                 <Pill color="#34D399">meta {data.plan.sleepHours}h</Pill>
@@ -80,7 +80,11 @@ export default async function SonoPage() {
             <SleepStagesBar stages={sleep.stages} total={sleep.totalMinutes} />
             <div className="mt-3 grid grid-cols-3 gap-2 border-t border-[var(--color-line)] pt-3">
               <Stat label="Duração" value={formatDuration(sleep.totalMinutes)} />
-              <Stat label="Eficiência" value={sleep.efficiency} unit="%" />
+              <Stat
+                label="Eficiência"
+                value={sleep.efficiency > 0 ? sleep.efficiency : "—"}
+                unit={sleep.efficiency > 0 ? "%" : undefined}
+              />
               <Stat
                 label="Acordado"
                 value={sleep.stages.awake > 0 ? `${sleep.stages.awake}` : "—"}
@@ -115,7 +119,11 @@ export default async function SonoPage() {
           <SectionTitle>Consistência</SectionTitle>
           <Card>
             <Row label="Média de duração" value={formatDuration(avgMinutes)} hint={`${withSleep.length} noites registradas`} />
-            <Row label="Eficiência média" value={`${avgEfficiency}%`} hint="tempo dormindo / tempo na cama" />
+            <Row
+              label="Eficiência média"
+              value={avgEfficiency > 0 ? `${avgEfficiency}%` : "—"}
+              hint={avgEfficiency > 0 ? "tempo dormindo / tempo na cama" : "a fonte não registra fases do sono"}
+            />
             <Row label="Nota média" value={`${avgScore}/100`} hint="duração, eficiência e composição" />
             <Row
               label="Noites dentro da meta"

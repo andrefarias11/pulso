@@ -42,7 +42,11 @@ export default async function RecuperacaoPage() {
     <>
       <PageHeader
         title="Recuperação"
-        subtitle={`Linha de base dos últimos ${baseline.days} dias`}
+        subtitle={
+          baseline.hrv > 0
+            ? `Linha de base dos últimos ${baseline.days} dias`
+            : `Sem HRV na fonte · base por FC de repouso (${baseline.days} dias)`
+        }
         back="/"
         right={<Pill color={band.color}>{band.label}</Pill>}
       />
@@ -64,10 +68,14 @@ export default async function RecuperacaoPage() {
           <SectionTitle>De onde vem a nota</SectionTitle>
           <Card>
             <Row
-              label="HRV (45%)"
-              value={`${recovery.hrv} ms`}
-              hint={`base ${Math.round(baseline.hrv)} ms · ${hrvDelta >= 0 ? "+" : ""}${hrvDelta.toFixed(0)}%`}
-              color={hrvDelta >= 0 ? "#34D399" : "#F87171"}
+              label={recovery.hrv > 0 ? "HRV (45%)" : "HRV (não disponível)"}
+              value={recovery.hrv > 0 ? `${recovery.hrv} ms` : "—"}
+              hint={
+                recovery.hrv > 0
+                  ? `base ${Math.round(baseline.hrv)} ms · ${hrvDelta >= 0 ? "+" : ""}${hrvDelta.toFixed(0)}%`
+                  : "esta fonte não registra HRV — a nota usa FC de repouso e sono"
+              }
+              color={recovery.hrv > 0 ? (hrvDelta >= 0 ? "#34D399" : "#F87171") : undefined}
             />
             <Row
               label="FC de repouso (30%)"
@@ -95,16 +103,23 @@ export default async function RecuperacaoPage() {
           <Card>
             <div className="flex items-baseline justify-between">
               <div>
-                <p className="eyebrow">HRV</p>
+                <p className="eyebrow">{baseline.hrv > 0 ? "HRV" : "FC de repouso"}</p>
                 <p className="numeral mt-1 text-[24px] leading-none">
-                  {Math.round(baseline.hrv)}
-                  <span className="ml-1 text-[11px] font-medium text-[var(--color-muted)]">ms base</span>
+                  {baseline.hrv > 0 ? Math.round(baseline.hrv) : Math.round(baseline.restingHr)}
+                  <span className="ml-1 text-[11px] font-medium text-[var(--color-muted)]">
+                    {baseline.hrv > 0 ? "ms base" : "bpm base"}
+                  </span>
                 </p>
               </div>
               <p className="text-[11px] text-[var(--color-dim)]">últimos 14 dias</p>
             </div>
             <div className="mt-2">
-              <Sparkline values={last14.map((d) => d.recovery?.hrv ?? null)} color="#34D399" height={56} showDots />
+              <Sparkline
+                values={last14.map((d) => (baseline.hrv > 0 ? (d.recovery?.hrv ?? null) : (d.recovery?.restingHr ?? null)))}
+                color="#34D399"
+                height={56}
+                showDots
+              />
             </div>
             <div className="mt-4 border-t border-[var(--color-line)] pt-3">
               <p className="eyebrow mb-2">Nota de recuperação</p>
@@ -141,7 +156,10 @@ export default async function RecuperacaoPage() {
                           {weekdayShort(d.date)} · {d.date.slice(8)}/{d.date.slice(5, 7)}
                         </p>
                         <p className="text-[10.5px] text-[var(--color-dim)]">
-                          HRV {d.recovery?.hrv ?? "—"} · FC {d.recovery?.restingHr ?? "—"}
+                          {d.recovery?.hrv
+                            ? `HRV ${d.recovery.hrv} · `
+                            : ""}
+                          FC {d.recovery?.restingHr ?? "—"}
                         </p>
                       </div>
                       <div className="flex items-center gap-2">

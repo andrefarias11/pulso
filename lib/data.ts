@@ -230,8 +230,10 @@ export function buildInsight(db: Database, today: string, view: DayView, baselin
     };
   }
 
+  // Só falamos de HRV quando existe medição real e base suficiente. Sem isso,
+  // `hrv = 0` produziria "HRV 100% abaixo do normal" — um alarme falso.
   const hrv = record.recovery?.hrv;
-  if (typeof hrv === "number" && baseline.hrv > 0) {
+  if (typeof hrv === "number" && hrv > 0 && baseline.hrv > 0 && baseline.days > 0) {
     const delta = ((hrv - baseline.hrv) / baseline.hrv) * 100;
     if (delta <= -5) {
       return {

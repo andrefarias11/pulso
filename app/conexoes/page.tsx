@@ -248,6 +248,21 @@ export default async function ConexoesPage() {
           </Card>
         </div>
 
+        {/* Importar export.xml */}
+        <div>
+          <SectionTitle>1.5 · Importar export.xml (histórico completo)</SectionTitle>
+          <Card className="space-y-3 border-[rgba(52,211,153,0.22)]">
+            <p className="text-[11px] leading-relaxed text-[var(--color-muted)]">
+              O arquivo que o próprio iPhone gera em Saúde → Exportar Todos os Dados. Traz{" "}
+              <strong className="text-[var(--color-fg)]">anos de histórico</strong> de uma vez: passos, energia, FC,
+              sono e treinos. É o jeito mais rápido de começar.
+            </p>
+            <Link href="/importar" className="btn btn-primary w-full text-[13px]">
+              Importar export.xml
+            </Link>
+          </Card>
+        </div>
+
         {/* CSV */}
         <div>
           <SectionTitle>4 · Importar CSV</SectionTitle>

@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { mergeAppleImport } from "@/lib/apple-health-xml";
 import { csvToDays } from "@/lib/csv";
 import { todayInTz } from "@/lib/date";
 import { labelForType } from "@/lib/ingest";
@@ -414,4 +415,73 @@ export async function importCsvAction(
     message: `${result.days.length} dia(s) importado(s) de ${result.rowsRead} linha(s).`,
     details: result.columnsFound.slice(0, 8),
   };
+}
+
+/* ------------------------------------------------------------------ */
+/* Importação do export nativo do Apple Health (export.xml)            */
+/* ------------------------------------------------------------------ */
+
+export type AppleImportState = {
+  ok: boolean;
+  message: string;
+  details?: string[];
+  summary?: {
+    daysImported: number;
+    daysUpdated: number;
+    activitiesAdded: number;
+    firstDate: string | null;
+    lastDate: string | null;
+  };
+};
+
+/**
+ * Recebe o resumo já agregado pelo navegador.
+ *
+ * O arquivo `export.xml` tem dezenas de MB e é processado no cliente; aqui só
+ * chega o resultado por dia (alguns KB). Os dados brutos de saúde nunca saem
+ * do dispositivo.
+ */
+export async function importAppleXmlAction(result: unknown): Promise<AppleImportState> {
+  if (!result || typeof result !== "object") {
+    return { ok: false, message: "Nenhum dado recebido." };
+  }
+
+  const parsed = result as { days?: unknown; workouts?: unknown; stats?: unknown };
+  if (!Array.isArray(parsed.days) || parsed.days.length === 0) {
+    return {
+      ok: false,
+      message: "Nenhum dia foi encontrado no arquivo. Confira se escolheu o export.xml.",
+    };
+  }
+
+  let summary: ReturnType<typeof mergeAppleImport> | null = null;
+
+  try {
+    await mutateDb((db) => {
+      summary = mergeAppleImport(db, result as Parameters<typeof mergeAppleImport>[1]);
+      return db;
+    });
+
+    const s = summary as ReturnType<typeof mergeAppleImport> | null;
+    if (!s) return { ok: false, message: "Nada foi importado." };
+    refresh();
+
+    return {
+      ok: true,
+      message: `${s.daysImported} dia(s) novo(s), ${s.daysUpdated} atualizado(s), ${s.activitiesAdded} treino(s).`,
+      details: s.warnings,
+      summary: {
+        daysImported: s.daysImported,
+        daysUpdated: s.daysUpdated,
+        activitiesAdded: s.activitiesAdded,
+        firstDate: s.firstDate,
+        lastDate: s.lastDate,
+      },
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      message: error instanceof Error ? error.message : "Falha ao importar.",
+    };
+  }
 }

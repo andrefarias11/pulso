@@ -12,13 +12,13 @@ Interface em português, tema escuro, anéis no topo (sono, recuperação, esfor
 <p align="center">
   <img src="docs/treinos.jpg" width="220" alt="Treinos">
   <img src="docs/conexoes-full.jpg" width="220" alt="Conexões e estado da sincronização">
-  <img src="docs/diagnostico.jpg" width="220" alt="Diagnóstico da persistência">
+  <img src="docs/importar.jpg" width="220" alt="Importar export.xml">
 </p>
 
 ```
 npm install
 npm run dev      # http://localhost:3000
-npm test         # 61 testes das fórmulas, parsers, Apple Health e sync
+npm test         # 72 testes das fórmulas, parsers, Apple Health e sync
 npm run build    # build de produção
 ```
 
@@ -30,22 +30,33 @@ Vamos ser diretos: **a Xiaomi não publica API para o Mi Fitness**, e no iPhone 
 
 ```
 Redmi Watch 5  →  Mi Fitness  →  Apple Health  →  Health Auto Export  →  Pulso
-                 (Bluetooth)     (HealthKit)      (HTTP a cada 1h)      (/api/health)
+                 (Bluetooth)     (HealthKit)      (HTTP a cada 1h)      /api/health
+                                       │
+                                       └──── export.xml ────────────→  /importar
+                                            (histórico completo)
 ```
 
-O Mi Fitness escreve no Apple Health. O app **Health Auto Export** lê o HealthKit e envia o JSON por HTTP. Você configura uma vez e não digita mais nada.
+Confirmei no seu export real: o **Mi Fitness escreve no Apple Health** (7.234
+registros, desde dezembro de 2025). A partir daí existem dois caminhos, e eles
+se complementam.
 
 ### Por que não sincroniza "direto"
 
 O navegador no iOS não acessa Bluetooth de wearables nem o banco do Mi Fitness. Um PWA roda em sandbox — não há como ler outro app. O Apple Health é o único hub oficial que o iOS expõe, e é por ele que os dados saem.
 
-### Os três caminhos, em ordem de preferência
+### Os caminhos, em ordem de preferência
 
-| Caminho | Automação | Quando usar |
-| --- | --- | --- |
-| **Apple Health** → `POST /api/health` | Total, a cada 1h | Dia a dia |
-| **Atalho do iOS** → `POST /api/ingest` | Semi (1 toque) | O que o Health não tem, como zonas de FC |
-| **CSV** | Manual, em lote | Semear meses de histórico |
+| Caminho | Automação | Traz | Quando usar |
+| --- | --- | --- | --- |
+| **`export.xml`** → `/importar` | Uma vez | Anos de histórico | Começar agora |
+| **Health Auto Export** → `POST /api/health` | Total, a cada 1h | Dia a dia, **com HRV** | Manter atualizado |
+| **Atalho do iOS** → `POST /api/ingest` | Semi (1 toque) | Zonas de FC | O que falta nas outras |
+| **CSV** | Manual | Planilhas próprias | Casos específicos |
+
+**Comece pelo `export.xml`** (seção 3): é imediato e traz o histórico inteiro.
+Depois configure o Health Auto Export (seção 2) para o dia a dia — ele é o único
+que fornece **HRV, FC de repouso, SpO₂ e temperatura**, que o export nativo não
+tem.
 
 ---
 
@@ -135,7 +146,69 @@ automação parada não fica escondida porque a outra está funcionando.
 
 ---
 
-## 3. Atalho do iOS (para o que o Health não tem)
+## 3. Importar `export.xml` (histórico completo, uma vez)
+
+O próprio iPhone gera um arquivo com **anos de histórico**. É o jeito mais
+rápido de começar — e não depende de nenhum app de terceiros.
+
+### Como pegar o arquivo
+
+1. **Saúde** → toque na sua foto (canto superior direito)
+2. Role até o fim → **Exportar Todos os Dados de Saúde**
+3. Salve o ZIP, descompacte e localize `export.xml`
+4. No Pulso: **Conexões → Importar export.xml**
+
+> Use o `export.xml`. O `export_cda.xml` é outro formato (HL7), clínico.
+
+### O arquivo é processado no seu navegador
+
+Um export típico tem 40–60 MB. O Pulso lê e soma **no cliente**, em blocos, e
+envia ao servidor apenas o resumo por dia (alguns KB). Os dados brutos de saúde
+nunca saem do seu dispositivo.
+
+Testado com um arquivo real de 48,8 MB: 122.495 registros, 910 dias, ~6 s.
+
+### O que esse arquivo traz — e o que não traz
+
+| Dado | Situação |
+| --- | --- |
+| Passos, distância, energia ativa/basal | Completo |
+| Frequência cardíaca (série horária) | Completo |
+| Sono | Só **tempo na cama** (o Mi Fitness não manda as fases) |
+| Treinos | Completo (duração, kcal, distância) |
+| Peso, altura, ano de nascimento | Completo |
+| **HRV, FC de repouso, SpO₂, temperatura** | **Ausentes** |
+
+Isso muda o cálculo, e o app é explícito sobre isso:
+
+- A **FC de repouso** é *estimada* como a média das leituras mais baixas do dia.
+- A **recuperação** usa FC de repouso + sono, e redistribui o peso que seria da
+  HRV (que não existe). Sem isso, `hrv = 0` derrubaria a nota para o piso todo dia.
+- A **nota de sono** ignora a composição (profundo/REM) quando a fonte não
+  registra as fases — em vez de punir "0% de profundo".
+
+### Duas armadilhas que o importador já resolve
+
+**Contagem dupla de passos.** 59 dias do export real têm passos do iPhone *e* do
+Mi Fitness. Somar tudo inflaria o total. A regra: soma dentro de cada fonte,
+depois usa o **maior** valor entre as fontes.
+
+**Energia inflada do Mi Fitness.** Ele declara "energia ativa" com valores ~10×
+maiores que os da Apple (chega a 1 kcal por passo, quando o normal é 0,03–0,07 —
+fisicamente impossível). Um dia de 1.300 passos viraria esforço máximo. O Pulso
+prioriza as medições de hardware Apple e só usa as outras quando não há
+alternativa.
+
+### Quer HRV de verdade?
+
+O export nativo não traz. Para ter HRV, FC de repouso, SpO₂ e temperatura
+contínuos, use o **Health Auto Export** (seção 2) — ele lê essas métricas direto
+do HealthKit. Os dois caminhos se complementam: o `export.xml` traz o histórico,
+o Health Auto Export mantém o dia a dia atualizado.
+
+---
+
+## 4. Atalho do iOS (para o que o Health não tem)
 
 Zonas de FC por dia e minutos em cada faixa não existem como métrica do Health. Para isso, um Atalho envia direto ao Pulso.
 
@@ -155,7 +228,7 @@ Zonas de FC por dia e minutos em cada faixa não existem como métrica do Health
 
 4. Em **Automação → Hora do dia** (07:30), rode o atalho.
 
-## 4. A API
+## 5. A API
 
 Dois endpoints de escrita, ambos autenticados por token:
 
@@ -164,7 +237,7 @@ Dois endpoints de escrita, ambos autenticados por token:
 | `POST /api/health` | JSON do **Health Auto Export** (Apple Health) |
 | `POST /api/ingest` | JSON simples, do Atalho do iOS ou de qualquer script |
 
-### 4.1 `/api/health` (Apple Health)
+### 5.1 `/api/health` (Apple Health)
 
 ```bash
 curl -X POST https://SEU-APP.vercel.app/api/health \
@@ -189,7 +262,7 @@ Resposta:
 
 `GET /api/health` devolve um exemplo de payload aceito — útil para testar antes de configurar o app.
 
-### 4.2 `/api/ingest` (manual)
+### 5.2 `/api/ingest` (manual)
 
 ```bash
 curl -X POST https://SEU-APP.vercel.app/api/ingest \
@@ -223,7 +296,7 @@ Resposta:
 
 ---
 
-## 5. Importar CSV
+## 6. Importar CSV
 
 Aceita a exportação do Mi Fitness (ZIP com vários CSVs — importe um por vez), Google Fit e planilhas próprias. O importador reconhece colunas em português e inglês e ignora unidades nos cabeçalhos:
 
@@ -239,9 +312,9 @@ Linhas do mesmo dia são somadas quando o valor é aditivo (passos) e preservada
 
 ---
 
-## 6. Deploy na Vercel
+## 7. Deploy na Vercel
 
-### 6.1 Subir o código
+### 7.1 Subir o código
 
 ```bash
 git init
@@ -254,7 +327,7 @@ git push -u origin main
 
 Na Vercel: **Add New → Project → importe o repositório**. O framework é detectado sozinho; não precisa configurar nada.
 
-### 6.2 Persistência (obrigatório na Vercel)
+### 7.2 Persistência (obrigatório na Vercel)
 
 O disco da Vercel é **somente leitura** e as funções são efêmeras. Sem banco, o Pulso cai no modo memória e você perde os dados entre requisições. Leva dois minutos:
 
@@ -264,7 +337,7 @@ O disco da Vercel é **somente leitura** e as funções são efêmeras. Sem banc
 
 O app detecta sozinho: Redis → arquivo local → memória. Você não precisa mexer em código.
 
-### 6.3 Confirmar que o Upstash está funcionando
+### 7.3 Confirmar que o Upstash está funcionando
 
 O selo "nuvem" na tela de Conexões só prova que as variáveis existem — não que
 o banco responde. Para testar de verdade, abra:
@@ -299,13 +372,13 @@ aba *Connect*).
 **Variáveis novas só valem em deploys novos** — sempre faça Redeploy depois de
 alterar.
 
-### 6.4 Instalar no iPhone
+### 7.4 Instalar no iPhone
 
 1. Abra a URL no **Safari** (precisa ser Safari; Chrome no iOS não instala PWA).
 2. **Compartilhar** → **Adicionar à Tela de Início**.
 3. Abra pelo ícone: roda em tela cheia, sem barra de endereço, e o service worker guarda as telas para consulta offline.
 
-### 6.5 Segurança
+### 7.5 Segurança
 
 O Pulso não tem login: a URL é pública para leitura e os tokens protegem a escrita. Para um app pessoal isso costuma bastar. Se quiser fechar de vez:
 
@@ -314,7 +387,7 @@ O Pulso não tem login: a URL é pública para leitura e os tokens protegem a es
 
 ---
 
-## 7. Como as notas são calculadas
+## 8. Como as notas são calculadas
 
 O Redmi Watch 5 entrega valores brutos (minutos por zona, FC de repouso, HRV, etapas de sono). Ele **não** entrega "recuperação" nem "esforço" no estilo WHOOP. O Pulso calcula os dois com heurísticas determinísticas e documentadas — em `lib/metrics.ts`.
 
@@ -345,7 +418,7 @@ Cinco faixas por percentual da FC máxima: Z1 50–60%, Z2 60–70%, Z3 70–80%
 
 ---
 
-## 8. Estrutura
+## 9. Estrutura
 
 ```
 app/
@@ -357,6 +430,7 @@ app/
   diario/               anotações e humor
   conexoes/             tokens, Atalho, CSV, API, backup
   registrar/            entrada manual do dia
+  importar/             importação do export.xml (lê no navegador)
   api/health/           POST do Health Auto Export (Apple Health)
   api/ingest/           POST manual, autenticado por token
   api/export/           backup JSON
@@ -371,28 +445,29 @@ lib/
   data.ts               visão de tela, linha de base, insights, plano
   store.ts              Redis → arquivo → memória
   ingest.ts             normalização de payloads
-  health.ts             parser do Apple Health (Health Auto Export)
+  health.ts             parser do JSON do Health Auto Export
+  apple-health-xml.ts   parser do export.xml nativo (processado no navegador)
   sync.ts               regra de saúde da sincronização (compartilhada)
   csv.ts                parser e reconhecimento de colunas
   seed.ts               dados de demonstração determinísticos
   date.ts               datas por fuso, sem armadilha de UTC
-tests/                  61 testes (node:test, sem dependências)
+tests/                  72 testes (node:test, sem dependências)
 public/sw.js            service worker (offline de leitura)
 scripts/generate-icons.mjs  gera os ícones do PWA sem bibliotecas
 ```
 
-## 9. Comandos
+## 10. Comandos
 
 | Comando | O que faz |
 | --- | --- |
 | `npm run dev` | Servidor de desenvolvimento |
 | `npm run build` | Build de produção |
 | `npm start` | Roda o build |
-| `npm test` | Testes das fórmulas, ingestão, CSV, Apple Health, sync e storage |
+| `npm test` | Testes das fórmulas, parsers (CSV, JSON e XML), sync e storage |
 | `npm run lint` | Checagem de tipos |
 | `npm run icons` | Regenera os ícones em `public/icons` |
 
-## 10. Variáveis de ambiente
+## 11. Variáveis de ambiente
 
 Nenhuma é obrigatória para rodar local.
 

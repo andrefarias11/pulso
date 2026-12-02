@@ -133,6 +133,12 @@ export function sleepScore(
   totalMinutes: number,
   efficiency: number,
   stages: SleepStages,
+  /**
+   * Quando a fonte não registra as fases (caso do Mi Fitness no Apple Health),
+   * não dá para julgar a composição. Nesse caso a nota usa só duração e
+   * eficiência — punir "0% de profundo" seria penalizar a falta de dado.
+   */
+  compositionKnown = true,
 ): number {
   const durationScore =
     totalMinutes >= 480
@@ -149,6 +155,10 @@ export function sleepScore(
     0,
     100,
   );
+
+  if (!compositionKnown) {
+    return Math.round(clamp(durationScore * 0.7 + efficiencyScore * 0.3, 0, 100));
+  }
 
   return Math.round(
     clamp(durationScore * 0.5 + efficiencyScore * 0.2 + compositionScore * 0.3, 0, 100),
@@ -176,8 +186,16 @@ export type Baseline = {
  * É o que dá sentido ao "seu HRV está 7% abaixo do normal".
  */
 export function computeBaseline(history: RecoveryRecord[], fallback?: RecoveryRecord): Baseline {
+  /*
+   * Basta ter UM dos dois indicadores. Antes exigíamos HRV e FC de repouso
+   * juntas, e fontes que só trazem FC de repouso (o export nativo do Apple
+   * Health, por exemplo) caíam no padrão de 58 bpm — o que fazia a recuperação
+   * de todo mundo parecer alta, porque comparava o usuário com um estranho.
+   */
   const usable = history.filter(
-    (r) => Number.isFinite(r.hrv) && r.hrv > 0 && Number.isFinite(r.restingHr) && r.restingHr > 0,
+    (r) =>
+      (Number.isFinite(r.hrv) && r.hrv > 0) ||
+      (Number.isFinite(r.restingHr) && r.restingHr > 0),
   );
 
   if (usable.length === 0) {
@@ -189,16 +207,20 @@ export function computeBaseline(history: RecoveryRecord[], fallback?: RecoveryRe
     };
   }
 
-  const avg = (pick: (r: RecoveryRecord) => number | null | undefined, dflt: number) => {
-    const values = usable.map((r) => pick(r)).filter((v): v is number => typeof v === "number");
-    if (values.length === 0) return dflt;
+  // Média só dos valores realmente medidos. Devolve 0 quando não há nenhum,
+  // e quem exibe decide mostrar "—" em vez de inventar um número.
+  const avg = (pick: (r: RecoveryRecord) => number | null | undefined) => {
+    const values = usable
+      .map((r) => pick(r))
+      .filter((v): v is number => typeof v === "number" && Number.isFinite(v) && v > 0);
+    if (values.length === 0) return 0;
     return values.reduce((a, b) => a + b, 0) / values.length;
   };
 
   return {
-    hrv: avg((r) => r.hrv, 60),
-    restingHr: avg((r) => r.restingHr, 58),
-    respiratoryRate: avg((r) => r.respiratoryRate, 14.5),
+    hrv: avg((r) => r.hrv),
+    restingHr: avg((r) => r.restingHr) || (fallback?.restingHr ?? 58),
+    respiratoryRate: avg((r) => r.respiratoryRate) || (fallback?.respiratoryRate ?? 14.5),
     days: usable.length,
   };
 }
@@ -211,30 +233,56 @@ export function computeBaseline(history: RecoveryRecord[], fallback?: RecoveryRe
  * nunca a uma média populacional, porque isso não serve para ninguém.
  */
 export function recoveryScore(input: {
-  hrv: number;
-  restingHr: number;
+  hrv?: number | null;
+  restingHr?: number | null;
   baseline: Baseline;
   sleepScore?: number | null;
   skinTempDelta?: number | null;
 }): number {
-  const { hrv, restingHr, baseline, sleepScore: sleep, skinTempDelta } = input;
+  const { baseline, sleepScore: sleep, skinTempDelta } = input;
+  const hrv = typeof input.hrv === "number" && input.hrv > 0 ? input.hrv : null;
+  const restingHr =
+    typeof input.restingHr === "number" && input.restingHr > 0 ? input.restingHr : null;
 
-  // HRV: 1.0 na linha de base. ±25% cobre a faixa inteira da nota.
-  // (Usar ±15% deixava uma queda normal de HRV zerar a recuperação.)
-  const hrvRatio = baseline.hrv > 0 ? hrv / baseline.hrv : 1;
-  const hrvScore = clamp(50 + ((hrvRatio - 1) / 0.25) * 50, 0, 100);
+  /*
+   * Pesos nominais: HRV 45% · FC de repouso 30% · sono 20% · temperatura 5%.
+   *
+   * Cada fator só entra se existir, e o total é normalizado pelos pesos
+   * presentes. Isso resolve o caso do export nativo do Apple Health, que não
+   * traz HRV: sem normalizar, `hrv = 0` seria lido como "HRV zerada" e
+   * derrubaria a recuperação para o piso em todos os dias.
+   */
+  const factors: { score: number; weight: number }[] = [];
 
-  // FC de repouso: mais baixa é melhor. ±6 bpm cobre a faixa inteira.
-  const hrDelta = restingHr - baseline.restingHr;
-  const hrScore = clamp(50 - (hrDelta / 6) * 50, 0, 100);
+  if (hrv !== null) {
+    // HRV: 1.0 na linha de base. ±25% cobre a faixa inteira da nota.
+    const ratio = baseline.hrv > 0 ? hrv / baseline.hrv : 1;
+    factors.push({ score: clamp(50 + ((ratio - 1) / 0.25) * 50, 0, 100), weight: 0.45 });
+  }
 
-  const sleepPart = typeof sleep === "number" ? clamp(sleep, 0, 100) : 65;
+  if (restingHr !== null) {
+    // FC de repouso: mais baixa é melhor. ±6 bpm cobre a faixa inteira.
+    const delta = restingHr - baseline.restingHr;
+    factors.push({ score: clamp(50 - (delta / 6) * 50, 0, 100), weight: 0.3 });
+  }
 
-  // Temperatura: até ±0,5 °C é neutro; 1 °C acima derruba 20 pontos.
-  const tempScore =
-    typeof skinTempDelta === "number" ? clamp(100 - Math.max(0, Math.abs(skinTempDelta) - 0.2) * 40, 0, 100) : 75;
+  // O sono entra sempre: medido (peso cheio) ou como contexto neutro.
+  factors.push({
+    score: typeof sleep === "number" ? clamp(sleep, 0, 100) : 65,
+    weight: typeof sleep === "number" ? 0.2 : 0.1,
+  });
 
-  const score = hrvScore * 0.45 + hrScore * 0.3 + sleepPart * 0.2 + tempScore * 0.05;
+  if (typeof skinTempDelta === "number") {
+    // Até ±0,2 °C é neutro; 1 °C acima derruba 40 pontos.
+    factors.push({
+      score: clamp(100 - Math.max(0, Math.abs(skinTempDelta) - 0.2) * 40, 0, 100),
+      weight: 0.05,
+    });
+  }
+
+  const totalWeight = factors.reduce((sum, f) => sum + f.weight, 0);
+  const score = factors.reduce((sum, f) => sum + f.score * f.weight, 0) / totalWeight;
+
   // Nunca devolvemos 0: a escala precisa ser lida como "recuperação", e um
   // dia ruim ainda é recuperação parcial (15 é o piso do app).
   return Math.round(clamp(score, 15, 99));
@@ -285,7 +333,9 @@ export function pct(value: number, total: number): number {
   return Math.round(clamp((value / total) * 100, 0, 100));
 }
 
-export function normalizeSleep(input: Partial<SleepRecord>): SleepRecord {
+export function normalizeSleep(
+  input: Partial<SleepRecord> & { compositionKnown?: boolean },
+): SleepRecord {
   const stages: SleepStages = {
     deep: input.stages?.deep ?? 0,
     rem: input.stages?.rem ?? 0,
@@ -297,7 +347,7 @@ export function normalizeSleep(input: Partial<SleepRecord>): SleepRecord {
   return {
     totalMinutes,
     efficiency,
-    score: input.score ?? sleepScore(totalMinutes, efficiency, stages),
+    score: input.score ?? sleepScore(totalMinutes, efficiency, stages, input.compositionKnown ?? true),
     stages,
     bedtime: input.bedtime ?? null,
     wakeTime: input.wakeTime ?? null,
